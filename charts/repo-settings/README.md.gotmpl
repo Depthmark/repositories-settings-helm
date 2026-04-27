@@ -1,0 +1,138 @@
+{{ template "chart.header" . }}
+
+{{ template "chart.badgesSection" . }}
+
+A Kubernetes Helm chart for deploying [repo-settings](https://github.com/Depthmark-Lab/repo-settings) — a GitHub App for declarative repository configuration-as-code.
+
+The app exposes a webhook endpoint that GitHub calls when configured repositories change. It then reconciles repository settings (branch protection, labels, collaborators, etc.) from a YAML manifest stored in the repository, providing GitOps-style compliance for GitHub repositories.
+
+{{ template "chart.homepageLine" . }}
+
+{{ template "chart.sourcesSection" . }}
+
+## Prerequisites
+
+- Kubernetes 1.19+
+- Helm 3.0+
+- A [GitHub App](https://docs.github.com/en/apps) registered with the required permissions
+- The GitHub App ID, webhook secret, and private key
+
+## Installation
+
+### From OCI Registry (recommended)
+
+```bash
+# Option A — let the chart create the credentials Secret
+helm install repo-settings oci://ghcr.io/depthmark-lab/charts/repo-settings \
+  --set app.appId="YOUR_APP_ID" \
+  --set app.webhookSecret="YOUR_WEBHOOK_SECRET" \
+  --set-file app.privateKey=/path/to/private-key.pem
+```
+
+```bash
+# Option B — reference an existing Secret
+kubectl create secret generic my-repo-settings-creds \
+  --from-literal=APP_ID="YOUR_APP_ID" \
+  --from-literal=WEBHOOK_SECRET="YOUR_WEBHOOK_SECRET" \
+  --from-file=PRIVATE_KEY=/path/to/private-key.pem
+
+helm install repo-settings oci://ghcr.io/depthmark-lab/charts/repo-settings \
+  --set app.existingSecret="my-repo-settings-creds"
+```
+
+### From Source
+
+```bash
+git clone https://github.com/Depthmark-Lab/repositories-settings-helm.git
+cd repositories-settings-helm
+
+helm install repo-settings charts/repo-settings \
+  --set app.appId="YOUR_APP_ID" \
+  --set app.webhookSecret="YOUR_WEBHOOK_SECRET" \
+  --set-file app.privateKey=/path/to/private-key.pem
+```
+
+> **Note:** When using `app.existingSecret`, the referenced Secret must contain keys `APP_ID`, `WEBHOOK_SECRET`, and `PRIVATE_KEY`.
+
+{{ template "chart.valuesSection" . }}
+
+## Ingress & Routing
+
+GitHub must reach the webhook endpoint over the public internet. Expose the service via Ingress or HTTPRoute.
+
+### Ingress (Traditional)
+
+```bash
+helm install repo-settings oci://ghcr.io/depthmark-lab/charts/repo-settings \
+  --set app.existingSecret="my-repo-settings-creds" \
+  --set ingress.enabled=true \
+  --set ingress.className="nginx" \
+  --set ingress.hosts[0].host="repo-settings.example.com"
+```
+
+### HTTPRoute (Gateway API)
+
+Requires Gateway API CRDs.
+
+```bash
+helm install repo-settings oci://ghcr.io/depthmark-lab/charts/repo-settings \
+  --set app.existingSecret="my-repo-settings-creds" \
+  --set httproute.enabled=true \
+  --set httproute.parentRefs[0].name="my-gateway" \
+  --set httproute.hostnames[0]="repo-settings.example.com"
+```
+
+## Probes
+
+Three probes work together:
+
+| Probe | Path | Purpose |
+| --- | --- | --- |
+| startup | `/readyz` | Gates liveness/readiness until boot completes (slow GitHub API validation) |
+| liveness | `/healthz` | Restarts the pod if the process is wedged |
+| readiness | `/readyz` | Holds traffic until the GitHub App is validated against the API |
+
+## Testing
+
+After deploying, run the built-in Helm tests:
+
+```bash
+helm test repo-settings
+```
+
+The tests validate `/healthz`, `/readyz`, and (when monitoring is enabled) `/metrics`.
+
+## Upgrade
+
+```bash
+helm upgrade repo-settings oci://ghcr.io/depthmark-lab/charts/repo-settings \
+  --set app.existingSecret="my-repo-settings-creds"
+```
+
+## Uninstall
+
+```bash
+helm uninstall repo-settings
+```
+
+## Features
+
+- Multi-replica deployment with optional Horizontal Pod Autoscaling
+- Startup, liveness, and readiness probes (`/healthz`, `/readyz`)
+- Ingress support (Kubernetes API)
+- HTTPRoute support (Gateway API)
+- Hardened security context (non-root, read-only filesystem, dropped capabilities)
+- Resource requests and limits with sensible defaults
+- Prometheus metrics with ServiceMonitor / PodMonitor
+- Supports either inline credentials or an existing Kubernetes Secret
+- Helm test hooks for deployment validation
+
+## Security
+
+The chart enforces security best practices:
+- Runs as non-root user (UID 10001)
+- Read-only root filesystem
+- No privilege escalation
+- Dropped Linux capabilities
+- Probes for auto-recovery
+- Credentials can be sourced from a pre-created Kubernetes Secret (no plaintext in values)

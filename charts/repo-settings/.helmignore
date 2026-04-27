@@ -9,3 +9,5 @@
 *.tmproj
 .vscode/
 README.md.gotmpl
+ci/
+tests/

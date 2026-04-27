@@ -1,0 +1,9 @@
+# CI test values: PodMonitor enabled (alternative to ServiceMonitor)
+app:
+  existingSecret: "repo-settings-credentials"
+
+podMonitor:
+  enabled: true
+  interval: 30s
+  scrapeTimeout: 10s
+  path: /metrics

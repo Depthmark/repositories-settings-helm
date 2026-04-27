@@ -1,23 +1,23 @@
-.PHONY: lint lint-ci template unittest ci clean helm-docs helm-docs-check
+.PHONY: lint lint-ci template unittest ci clean helm-docs helm-docs-check act act-lint act-unittest
 
 # Lint chart (strict mode)
 lint:
-	helm lint charts/hello-world --strict
+	helm lint charts/repo-settings --strict
 
 # Lint chart with all CI value files
 lint-ci:
-	@for f in charts/hello-world/ci/*.yaml; do \
+	@for f in charts/repo-settings/ci/*.yaml; do \
 		echo "=== Linting with $${f} ==="; \
-		helm lint charts/hello-world --strict -f "$${f}"; \
+		helm lint charts/repo-settings --strict -f "$${f}"; \
 	done
 
 # Render templates
 template:
-	helm template test charts/hello-world
+	helm template test charts/repo-settings
 
 # Run unit tests
 unittest:
-	helm unittest charts/hello-world
+	helm unittest charts/repo-settings
 
 # Run all local checks
 ci: lint lint-ci template unittest helm-docs-check
@@ -34,3 +34,14 @@ helm-docs-check:
 # Clean generated artifacts
 clean:
 	rm -f rendered.yaml
+
+# Run all CI jobs locally with act
+act:
+	act pull_request --workflows .github/workflows/ci.yml
+
+# Run individual CI jobs locally with act
+act-lint:
+	act pull_request --workflows .github/workflows/ci.yml --job helm-lint
+
+act-unittest:
+	act pull_request --workflows .github/workflows/ci.yml --job helm-unittest

@@ -1,0 +1,262 @@
+# Default values for repo-settings Helm chart
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+# -- Override the chart name
+nameOverride: ""
+# -- Override the full release name
+fullnameOverride: ""
+# -- Labels to add to all deployed objects
+commonLabels: {}
+
+# -- Number of replicas
+replicaCount: 1
+
+# Image configuration
+image:
+  # -- Image registry
+  registry: ghcr.io
+  # -- Image repository
+  repository: depthmark-lab/repo-settings
+  # -- Image tag (defaults to Chart.appVersion)
+  tag: ""
+  # -- Image pull policy
+  pullPolicy: IfNotPresent
+
+# -- Secrets for pulling images from private registries
+imagePullSecrets: []
+#  - name: my-registry-secret
+
+# Service account configuration
+serviceAccount:
+  # -- Whether to create a service account
+  create: true
+  # -- Annotations to add to the service account
+  annotations: {}
+  # -- Name of the service account (defaults to fullname)
+  name: ""
+  # -- Whether to automount the service account token
+  automountServiceAccountToken: false
+
+# Service configuration
+service:
+  # -- Service type
+  type: ClusterIP
+  # -- Service port
+  port: 3000
+  # -- Container port the app listens on. Must match the app's ADDR env
+  # (default ":8080" for the Go binary).
+  targetPort: 8080
+  # -- Service annotations
+  annotations: {}
+
+# Ingress configuration (Kubernetes Ingress API)
+ingress:
+  # -- Enable Ingress
+  enabled: false
+  # -- Ingress class name
+  className: ""
+  # -- Ingress annotations
+  annotations: {}
+    # cert-manager.io/cluster-issuer: "letsencrypt-prod"
+  # -- Ingress host rules
+  hosts:
+    - host: repo-settings.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  # -- TLS configuration
+  tls: []
+    # - secretName: repo-settings-tls
+    #   hosts:
+    #     - repo-settings.example.com
+
+# HTTPRoute configuration (Gateway API)
+# Backend port follows .Values.service.port — there is no separate httproute.port.
+httproute:
+  # -- Enable HTTPRoute
+  enabled: false
+  # -- HTTPRoute annotations
+  annotations: {}
+  # -- Gateway parent references. Each entry supports name, kind, group,
+  # namespace, sectionName.
+  parentRefs: []
+    # - name: my-gateway
+    #   namespace: gateway-system
+    #   sectionName: https
+  # -- Hostnames for routing
+  hostnames: []
+    # - repo-settings.example.com
+
+# GitHub App credentials
+app:
+  # -- GitHub App ID
+  appId: ""
+  # -- Webhook secret
+  webhookSecret: ""
+  # -- Private key PEM
+  privateKey: ""
+  # -- Reference an existing Kubernetes secret instead of creating one.
+  # The secret must contain keys: APP_ID, WEBHOOK_SECRET, PRIVATE_KEY
+  existingSecret: ""
+
+# -- Resource requests and limits
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: 200m
+    memory: 256Mi
+
+# Autoscaling configuration
+autoscaling:
+  # -- Enable Horizontal Pod Autoscaler
+  enabled: false
+  # -- Minimum number of replicas
+  minReplicas: 2
+  # -- Maximum number of replicas
+  maxReplicas: 10
+  # -- Target CPU utilization percentage
+  targetCPUUtilizationPercentage: 80
+  # targetMemoryUtilizationPercentage: 80
+
+# Probe configuration
+#
+# Three probes work together:
+#   startup    — gates the OTHER probes until the app is up. Generous so
+#                slow GitHub API validation on boot doesn't trip liveness.
+#   liveness   — /healthz returns 200 once the process is alive. If this
+#                fails, k8s restarts the pod.
+#   readiness  — /readyz returns 200 only after the GitHub App has been
+#                validated against the API. If this fails, k8s holds traffic
+#                but does NOT restart.
+probes:
+  # Startup probe configuration
+  startup:
+    # -- Enable startup probe
+    enabled: true
+    # -- Initial delay before startup probe starts
+    initialDelaySeconds: 5
+    # -- Period between startup probes
+    periodSeconds: 5
+    # -- Timeout for startup probe
+    timeoutSeconds: 3
+    # -- Failure threshold for startup probe (12 × 5s = 60s window for boot)
+    failureThreshold: 12
+  # Liveness probe configuration
+  liveness:
+    # -- Enable liveness probe
+    enabled: true
+    # -- Initial delay before liveness probe starts
+    initialDelaySeconds: 10
+    # -- Period between liveness probes
+    periodSeconds: 30
+    # -- Timeout for liveness probe
+    timeoutSeconds: 3
+    # -- Failure threshold for liveness probe
+    failureThreshold: 3
+  # Readiness probe configuration
+  readiness:
+    # -- Enable readiness probe
+    enabled: true
+    # -- Initial delay before readiness probe starts
+    initialDelaySeconds: 5
+    # -- Period between readiness probes
+    periodSeconds: 10
+    # -- Timeout for readiness probe
+    timeoutSeconds: 3
+    # -- Failure threshold for readiness probe
+    failureThreshold: 3
+
+# Pod security context
+podSecurityContext:
+  # -- Require non-root user
+  runAsNonRoot: true
+  # -- UID to run as
+  runAsUser: 10001
+  # -- GID to run as
+  runAsGroup: 10001
+  # -- Filesystem group
+  fsGroup: 10001
+
+# Container security context
+securityContext:
+  # -- Disallow privilege escalation
+  allowPrivilegeEscalation: false
+  # -- Read-only root filesystem
+  readOnlyRootFilesystem: true
+  # Linux capabilities configuration
+  capabilities:
+    # -- Linux capabilities to drop
+    drop:
+      - ALL
+
+# ServiceMonitor for Prometheus Operator
+serviceMonitor:
+  # -- Whether to create a ServiceMonitor
+  enabled: false
+  # -- Namespace where the ServiceMonitor should be created (defaults to release namespace)
+  namespace: ""
+  # -- Additional labels for the ServiceMonitor
+  labels: {}
+  # -- Annotations for the ServiceMonitor
+  annotations: {}
+  # -- Scrape interval
+  interval: 30s
+  # -- Scrape timeout
+  scrapeTimeout: 10s
+  # -- Path to scrape metrics from
+  path: /metrics
+  # -- Metric relabeling configs
+  metricRelabelings: []
+  # -- Relabeling configs
+  relabelings: []
+  # -- Honor labels
+  honorLabels: false
+
+# PodMonitor for Prometheus Operator (alternative to ServiceMonitor)
+podMonitor:
+  # -- Whether to create a PodMonitor
+  enabled: false
+  # -- Namespace where the PodMonitor should be created (defaults to release namespace)
+  namespace: ""
+  # -- Additional labels for the PodMonitor
+  labels: {}
+  # -- Annotations for the PodMonitor
+  annotations: {}
+  # -- Scrape interval
+  interval: 30s
+  # -- Scrape timeout
+  scrapeTimeout: 10s
+  # -- Path to scrape metrics from
+  path: /metrics
+  # -- Metric relabeling configs
+  metricRelabelings: []
+  # -- Relabeling configs
+  relabelings: []
+  # -- Honor labels
+  honorLabels: false
+
+# -- Additional pod annotations
+podAnnotations: {}
+
+# -- Additional pod labels
+podLabels: {}
+
+# -- Node selector
+nodeSelector: {}
+
+# -- Tolerations
+tolerations: []
+
+# -- Affinity rules
+affinity: {}
+
+# -- Topology spread constraints
+topologySpreadConstraints: []
+
+# -- Extra environment variables
+extraEnv: []
+  # - name: LOG_LEVEL
+  #   value: "debug"

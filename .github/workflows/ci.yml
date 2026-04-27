@@ -24,7 +24,7 @@ jobs:
   ci:
     uses: Depthmark/reusable-workflows/.github/workflows/ci-helm.yml@b75184a59af82875f02abd547e57645ffcdcd91a # v1.0.1
     with:
-      chart-dir: "charts/hello-world"
+      chart-dir: "charts/repo-settings"
       # Skip helm-docs on release-please PRs — release-please bumps
       # Chart.yaml version but not the generated README. The pre-commit
       # hook keeps it in sync for regular commits.

@@ -2,10 +2,10 @@
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
   "separate-pull-requests": true,
   "packages": {
-    "charts/hello-world": {
+    "charts/repo-settings": {
       "release-type": "helm",
-      "package-name": "hello-world",
-      "component": "hello-world",
+      "package-name": "repo-settings",
+      "component": "repo-settings",
       "include-component-in-tag": true,
       "changelog-type": "default",
       "bump-minor-pre-major": true,
