@@ -1,0 +1,15 @@
+# STS trust policy for the release bot GitHub App.
+#
+# When customizing this template, update:
+#   - subject: replace "template-helm" with your repository name
+#   - claim_pattern.workflow_ref: replace "template-helm" with your repository name
+
+issuer: https://token.actions.githubusercontent.com
+subject: "repo:Depthmark/template-helm:ref:refs/heads/main"
+
+claim_pattern:
+  workflow_ref: "Depthmark/template-helm/.github/workflows/release-please.yml@refs/heads/main"
+
+permissions:
+  contents: write
+  pull_requests: write
