@@ -11,9 +11,14 @@ lint-ci:
 		helm lint charts/repo-settings --strict -f "$${f}"; \
 	done
 
-# Render templates
+# Render templates with each CI values file. The chart requires credentials
+# (or config.allowUnauthenticated) to render, so a bare `helm template` with
+# no values is expected to fail — see ci/ for the renderable configurations.
 template:
-	helm template test charts/repo-settings
+	@for f in charts/repo-settings/ci/*.yaml; do \
+		echo "=== Rendering with $${f} ==="; \
+		helm template test charts/repo-settings -f "$${f}" > /dev/null; \
+	done
 
 # Run unit tests
 unittest:

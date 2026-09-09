@@ -1,3 +1,4 @@
+{{- include "repo-settings.validateConfig" . -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -8,15 +9,23 @@ spec:
   {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
   {{- end }}
+  {{- with .Values.revisionHistoryLimit }}
+  revisionHistoryLimit: {{ . }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "repo-settings.selectorLabels" . | nindent 6 }}
   template:
     metadata:
-      {{- with .Values.podAnnotations }}
       annotations:
+        {{- /* Roll the Deployment when non-secret configuration changes.
+        Without this, `helm upgrade` updates the ConfigMap and leaves every
+        pod running the previous configuration until something else happens
+        to restart them. */}}
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
-      {{- end }}
+        {{- end }}
       labels:
         {{- include "repo-settings.labels" . | nindent 8 }}
         {{- with .Values.podLabels }}
@@ -28,6 +37,10 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ include "repo-settings.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- with .Values.terminationGracePeriodSeconds }}
+      terminationGracePeriodSeconds: {{ . }}
+      {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
@@ -40,22 +53,44 @@ spec:
             - name: http
               containerPort: {{ .Values.service.targetPort }}
               protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ include "repo-settings.configMapName" . }}
           env:
+            {{- /* Each key is wired only when it is actually present in the
+            Secret. A secretKeyRef naming a key the Secret does not carry
+            fails container creation outright (CreateContainerConfigError),
+            so an optional credential must be omitted rather than empty. */}}
+            {{- if include "repo-settings.hasSecret" (dict "ctx" $ "key" "appId") }}
             - name: APP_ID
               valueFrom:
                 secretKeyRef:
                   name: {{ include "repo-settings.secretName" . }}
-                  key: APP_ID
+                  key: {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "appId") }}
+            {{- end }}
+            {{- if include "repo-settings.hasSecret" (dict "ctx" $ "key" "webhookSecret") }}
             - name: WEBHOOK_SECRET
               valueFrom:
                 secretKeyRef:
                   name: {{ include "repo-settings.secretName" . }}
-                  key: WEBHOOK_SECRET
+                  key: {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "webhookSecret") }}
+            {{- end }}
+            {{- /* PRIVATE_KEY wins over PRIVATE_KEY_PATH in the binary, so
+            the file mount only takes effect if the variable is left unset. */}}
+            {{- if and (not .Values.app.privateKeyFile.enabled) (include "repo-settings.hasSecret" (dict "ctx" $ "key" "privateKey")) }}
             - name: PRIVATE_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ include "repo-settings.secretName" . }}
-                  key: PRIVATE_KEY
+                  key: {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "privateKey") }}
+            {{- end }}
+            {{- if include "repo-settings.hasSecret" (dict "ctx" $ "key" "apiToken") }}
+            - name: API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "repo-settings.secretName" . }}
+                  key: {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "apiToken") }}
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -93,6 +128,37 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.app.privateKeyFile.enabled }}
+            - name: app-key
+              mountPath: {{ .Values.app.privateKeyFile.mountPath | quote }}
+              readOnly: true
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        {{- /* readOnlyRootFilesystem is on, so anything the process writes
+        needs a writable mount. */}}
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.app.privateKeyFile.enabled }}
+        - name: app-key
+          secret:
+            secretName: {{ include "repo-settings.secretName" . }}
+            {{- /* 0440, not 0400: kubelet owns secret-volume files root:fsGroup,
+            and the container runs as a non-root user in that group, so the
+            group read bit is what actually lets it open its own key. */}}
+            defaultMode: 0440
+            items:
+              - key: {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "privateKey") }}
+                path: {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "privateKey") }}
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

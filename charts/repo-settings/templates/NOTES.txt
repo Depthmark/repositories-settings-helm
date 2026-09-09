@@ -38,14 +38,57 @@ Access the application via port-forward:
 To check the status:
   kubectl get pods --namespace {{ .Release.Namespace }} -l "app.kubernetes.io/name={{ include "repo-settings.name" . }},app.kubernetes.io/instance={{ .Release.Name }}"
 
-Health check at /healthz, readiness at /readyz, metrics at /metrics.
+Endpoints on port {{ .Values.service.targetPort }}:
+  POST /webhook        GitHub event intake (HMAC-signed)
+  POST /api/reconcile  Manual reconcile
+  POST /api/check      Workflow dry-run
+  POST /api/validate   YAML validation (unauthenticated by design)
+  GET  /healthz        Liveness
+  GET  /readyz         Readiness
+  GET  /metrics        Prometheus metrics (unauthenticated)
 
-{{- if and (not .Values.app.existingSecret) (or (not .Values.app.appId) (not .Values.app.webhookSecret) (not .Values.app.privateKey)) }}
+Point the GitHub App's webhook URL at {{ if .Values.ingress.enabled }}{{ range $i, $h := .Values.ingress.hosts }}{{ if $i }}, {{ end }}http{{ if $.Values.ingress.tls }}s{{ end }}://{{ $h.host }}/webhook{{ end }}{{ else if .Values.httproute.enabled }}{{ range $i, $h := .Values.httproute.hostnames }}{{ if $i }}, {{ end }}https://{{ $h }}/webhook{{ end }}{{ else }}this release's /webhook path (no Ingress or HTTPRoute is enabled, so it is currently reachable only from inside the cluster){{ end }}.
 
-WARNING: GitHub App credentials are missing!
-  Either set app.appId, app.webhookSecret, and app.privateKey, or
-  set app.existingSecret to the name of an existing Kubernetes Secret
-  containing keys: APP_ID, WEBHOOK_SECRET, PRIVATE_KEY.
+{{- if .Values.config.allowUnauthenticated }}
+
+WARNING: config.allowUnauthenticated is set.
+  Unsigned webhooks are accepted, privileged /api calls are accepted, and
+  the GitHub client may run anonymously. An anonymous read of a private
+  repository returns 404, which the loader treats as "unmanaged" — so PR
+  checks pass with 0 diffs whether or not the settings actually match.
+  Use this for local development only.
+{{- end }}
+
+{{- if and (not .Values.config.allowUnauthenticated) (not .Values.oidc.audience) }}
+
+NOTE: /api authentication is using the static app.apiToken.
+  That token is not repository-scoped: whoever holds it can reconcile every
+  repository the App is installed in. Set oidc.audience to accept the
+  short-lived tokens GitHub mints for workflows instead — their signed
+  claims name the calling repository, and a request for any other returns
+  403.
+{{- end }}
+
+{{- if and .Values.ingress.enabled (not .Values.oidc.audience) }}
+{{- range .Values.ingress.hosts }}
+{{- range .paths }}
+{{- if eq .path "/" }}
+
+WARNING: ingress path "/" publishes every endpoint on {{ $.Values.ingress.hosts | first | dig "host" "" }}.
+  That includes /metrics, which is unauthenticated and carries reconcile
+  counts, policy-violation counts and GitHub rate-limit state. Narrow the
+  path to /webhook unless you intend that.
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- if .Values.app.existingSecret }}
+
+Credentials are read from the existing Secret {{ .Values.app.existingSecret | quote }}, keys:
+  {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "appId") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "webhookSecret") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "privateKey") }}{{ if include "repo-settings.hasSecret" (dict "ctx" $ "key" "apiToken") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "apiToken") }}{{ end }}
+  Keys the Secret does not carry must be listed in app.existingSecretOptionalKeys,
+  or the pod fails to start with CreateContainerConfigError.
 {{- end }}
 
 {{- if .Values.serviceMonitor.enabled }}

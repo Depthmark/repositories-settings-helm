@@ -1,6 +1,11 @@
-# CI test values: PodMonitor enabled (alternative to ServiceMonitor)
+# CI test values: PodMonitor enabled (alternative to ServiceMonitor).
 app:
   existingSecret: "repo-settings-credentials"
+  existingSecretOptionalKeys:
+    - apiToken
+
+oidc:
+  audience: "repo-settings"
 
 podMonitor:
   enabled: true

@@ -2,6 +2,7 @@ suite: Deployment
 templates:
   - deployment.yaml
   - secret.yaml
+  - configmap.yaml
 release:
   name: test
   namespace: repo-settings
@@ -42,12 +43,12 @@ tests:
   # -------------------------------------------------------------------------
   # Replicas / HPA interaction
   # -------------------------------------------------------------------------
-  - it: should default to 1 replica
+  - it: should default to 2 replicas
     template: deployment.yaml
     asserts:
       - equal:
           path: spec.replicas
-          value: 1
+          value: 2
 
   - it: should set replicas when configured
     template: deployment.yaml
@@ -74,7 +75,7 @@ tests:
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: "ghcr.io/depthmark-lab/repo-settings:.+"
+          pattern: "ghcr.io/depthmark/repositories-settings:.+"
 
   - it: should use custom image tag
     template: deployment.yaml
@@ -83,7 +84,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: "ghcr.io/depthmark-lab/repo-settings:v1.2.3"
+          value: "ghcr.io/depthmark/repositories-settings:v1.2.3"
 
   - it: should omit registry prefix when empty
     template: deployment.yaml
@@ -166,6 +167,26 @@ tests:
           content:
             name: LOG_LEVEL
             value: debug
+
+  # Non-secret configuration moved to the ConfigMap so a change to it rolls
+  # the Deployment through checksum/config.
+  - it: should not set DISABLED_RESOURCES when list is empty
+    template: configmap.yaml
+    asserts:
+      - isNull:
+          path: data.DISABLED_RESOURCES
+
+  - it: should join app.disabledResources into DISABLED_RESOURCES
+    template: configmap.yaml
+    set:
+      app.disabledResources:
+        - pages
+        - secrets
+        - deploy-keys
+    asserts:
+      - equal:
+          path: data.DISABLED_RESOURCES
+          value: "pages,secrets,deploy-keys"
 
   # -------------------------------------------------------------------------
   # Ports
@@ -447,3 +468,184 @@ tests:
           path: spec.template.spec.imagePullSecrets
           content:
             name: registry-creds
+
+  # -------------------------------------------------------------------------
+  # Configuration rollout
+  # -------------------------------------------------------------------------
+  - it: should stamp the ConfigMap checksum on the pod template
+    template: deployment.yaml
+    asserts:
+      - isNotNull:
+          path: spec.template.metadata.annotations["checksum/config"]
+
+  - it: should keep custom pod annotations alongside the checksum
+    template: deployment.yaml
+    set:
+      podAnnotations:
+        prometheus.io/scrape: "true"
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["prometheus.io/scrape"]
+          value: "true"
+      - isNotNull:
+          path: spec.template.metadata.annotations["checksum/config"]
+
+  - it: should load non-secret configuration from the ConfigMap
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            configMapRef:
+              name: test-repo-settings-config
+
+  # -------------------------------------------------------------------------
+  # Credential wiring
+  # -------------------------------------------------------------------------
+  - it: should not wire API_TOKEN when no static token is configured
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: API_TOKEN
+          any: true
+
+  - it: should wire API_TOKEN when a static token is configured
+    template: deployment.yaml
+    set:
+      app.apiToken: static-token
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: API_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: test-repo-settings
+                key: API_TOKEN
+
+  - it: should honour renamed Secret keys
+    template: deployment.yaml
+    set:
+      app.existingSecret: creds
+      app.existingSecretKeys:
+        appId: github-app-id
+        webhookSecret: github-webhook-secret
+        privateKey: github-private-key
+        apiToken: github-api-token
+      app.existingSecretOptionalKeys: []
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: APP_ID
+            valueFrom:
+              secretKeyRef:
+                name: creds
+                key: github-app-id
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: API_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: creds
+                key: github-api-token
+
+  # A secretKeyRef naming a key the Secret does not carry stops the pod with
+  # CreateContainerConfigError, so an absent credential must be omitted.
+  - it: should omit keys the existing Secret is declared not to carry
+    template: deployment.yaml
+    set:
+      app.existingSecret: creds
+      app.existingSecretOptionalKeys:
+        - apiToken
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: API_TOKEN
+          any: true
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: APP_ID
+            valueFrom:
+              secretKeyRef:
+                name: creds
+                key: APP_ID
+
+  # -------------------------------------------------------------------------
+  # Private key delivery
+  # -------------------------------------------------------------------------
+  - it: should pass the PEM through PRIVATE_KEY by default
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PRIVATE_KEY
+            valueFrom:
+              secretKeyRef:
+                name: test-repo-settings
+                key: PRIVATE_KEY
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: app-key
+          any: true
+
+  # PRIVATE_KEY wins over PRIVATE_KEY_PATH in the binary, so the env var has to
+  # be dropped or the file mount would have no effect.
+  - it: should drop PRIVATE_KEY when the PEM is mounted as a file
+    template: deployment.yaml
+    set:
+      app.privateKeyFile.enabled: true
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PRIVATE_KEY
+          any: true
+
+  - it: should mount the PEM read-only from the same Secret
+    template: deployment.yaml
+    set:
+      app.privateKeyFile.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: app-key
+            mountPath: /etc/repo-settings/secrets
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: app-key
+            secret:
+              secretName: test-repo-settings
+              defaultMode: 288
+              items:
+                - key: PRIVATE_KEY
+                  path: PRIVATE_KEY
+
+  - it: should mount from the existing Secret under its mapped key
+    template: deployment.yaml
+    set:
+      app.existingSecret: creds
+      app.existingSecretKeys.privateKey: github-private-key
+      app.privateKeyFile.enabled: true
+      app.privateKeyFile.mountPath: /var/run/keys
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: app-key
+            secret:
+              secretName: creds
+              defaultMode: 288
+              items:
+                - key: github-private-key
+                  path: github-private-key

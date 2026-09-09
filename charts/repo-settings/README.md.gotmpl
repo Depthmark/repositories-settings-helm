@@ -2,7 +2,7 @@
 
 {{ template "chart.badgesSection" . }}
 
-A Kubernetes Helm chart for deploying [repo-settings](https://github.com/Depthmark-Lab/repo-settings) — a GitHub App for declarative repository configuration-as-code.
+A Kubernetes Helm chart for deploying [repo-settings](https://github.com/Depthmark/repositories-settings) — a GitHub App for declarative repository configuration-as-code.
 
 The app exposes a webhook endpoint that GitHub calls when configured repositories change. It then reconciles repository settings (branch protection, labels, collaborators, etc.) from a YAML manifest stored in the repository, providing GitOps-style compliance for GitHub repositories.
 
@@ -16,6 +16,7 @@ The app exposes a webhook endpoint that GitHub calls when configured repositorie
 - Helm 3.0+
 - A [GitHub App](https://docs.github.com/en/apps) registered with the required permissions
 - The GitHub App ID, webhook secret, and private key
+- A credential for the privileged `/api` routes: an OIDC audience (recommended) or a static API token
 
 ## Installation
 
@@ -23,10 +24,11 @@ The app exposes a webhook endpoint that GitHub calls when configured repositorie
 
 ```bash
 # Option A — let the chart create the credentials Secret
-helm install repo-settings oci://ghcr.io/depthmark-lab/charts/repo-settings \
+helm install repo-settings oci://ghcr.io/depthmark/charts/repo-settings \
   --set app.appId="YOUR_APP_ID" \
   --set app.webhookSecret="YOUR_WEBHOOK_SECRET" \
-  --set-file app.privateKey=/path/to/private-key.pem
+  --set-file app.privateKey=/path/to/private-key.pem \
+  --set oidc.audience="repo-settings"
 ```
 
 ```bash
@@ -36,34 +38,101 @@ kubectl create secret generic my-repo-settings-creds \
   --from-literal=WEBHOOK_SECRET="YOUR_WEBHOOK_SECRET" \
   --from-file=PRIVATE_KEY=/path/to/private-key.pem
 
-helm install repo-settings oci://ghcr.io/depthmark-lab/charts/repo-settings \
-  --set app.existingSecret="my-repo-settings-creds"
+helm install repo-settings oci://ghcr.io/depthmark/charts/repo-settings \
+  --set app.existingSecret="my-repo-settings-creds" \
+  --set oidc.audience="repo-settings"
 ```
 
 ### From Source
 
 ```bash
-git clone https://github.com/Depthmark-Lab/repositories-settings-helm.git
+git clone https://github.com/Depthmark/repositories-settings-helm.git
 cd repositories-settings-helm
 
 helm install repo-settings charts/repo-settings \
   --set app.appId="YOUR_APP_ID" \
   --set app.webhookSecret="YOUR_WEBHOOK_SECRET" \
-  --set-file app.privateKey=/path/to/private-key.pem
+  --set-file app.privateKey=/path/to/private-key.pem \
+  --set oidc.audience="repo-settings"
 ```
 
-> **Note:** When using `app.existingSecret`, the referenced Secret must contain keys `APP_ID`, `WEBHOOK_SECRET`, and `PRIVATE_KEY`.
+> **Note:** When using `app.existingSecret`, the referenced Secret must contain
+> keys `APP_ID`, `WEBHOOK_SECRET`, and `PRIVATE_KEY`. Rename them with
+> `app.existingSecretKeys`. A key the Secret does **not** carry has to be listed
+> in `app.existingSecretOptionalKeys` — a `secretKeyRef` to a missing key stops
+> the pod with `CreateContainerConfigError` rather than leaving the variable unset.
+> `API_TOKEN` is already treated as optional by default.
+
+## API authentication
+
+The privileged `/api` routes accept two credentials, and the chart refuses to
+render without at least one (set `config.allowUnauthenticated=true` to opt out
+for local development).
+
+**OIDC — recommended.** Set `oidc.audience` and have workflows call with the
+identity token GitHub mints for them. The token's signed claims name the
+repository the workflow runs in, and the service will only act on that
+repository; a request for any other returns `403`. Set the same audience in the
+workflow requesting the token.
+
+```bash
+--set oidc.audience="repo-settings" \
+--set oidc.requireImmutableSubject=true
+```
+
+`oidc.requireImmutableSubject` rejects an Actions token whose subject omits the
+numeric owner and repository IDs. Numeric IDs survive a rename and names do not,
+so a repository renamed into a victim's old name cannot inherit its authorization.
+
+**Static token.** Set `app.apiToken` and send it as a bearer. It is not
+repository-scoped: whoever holds it can reconcile every repository the App is
+installed in. Use it only where OIDC is unavailable.
+
+## Private key delivery
+
+By default the PEM reaches the container through the `PRIVATE_KEY` environment
+variable. Set `app.privateKeyFile.enabled=true` to mount it as a read-only file
+and pass `PRIVATE_KEY_PATH` instead, which keeps the key out of the pod's
+environment — where it is otherwise readable by anything that can reach
+`/proc/1/environ` or a crash dump. The PEM still comes from the same Secret.
+
+```bash
+--set app.existingSecret="my-repo-settings-creds" \
+--set app.privateKeyFile.enabled=true
+```
+
+## Org defaults and policy
+
+Set `config.orgAdminRepo` to layer organization-wide defaults under every
+repository's own configuration and enforce an admin policy on the result.
+`owner/name` pins one repository; a bare `name` resolves inside each target's
+own owner, which is what a multi-org install wants. The admin layer is cached
+for five minutes, so policy edits take up to that long to take effect.
+
+Use `app.disabledResources` to refuse whole lanes regardless of what a
+repository's YAML asks for — the way to keep a shared deployment from letting
+every consuming repository mutate Pages, Actions secrets, or deploy keys. The
+chart rejects unknown keys at render time, because the binary would ignore a
+typo and leave that lane enabled.
 
 {{ template "chart.valuesSection" . }}
 
 ## Ingress & Routing
 
-GitHub must reach the webhook endpoint over the public internet. Expose the service via Ingress or HTTPRoute.
+GitHub must reach the webhook endpoint over the public internet. Expose the
+service via Ingress or HTTPRoute.
+
+Both default to publishing `/webhook` and nothing else. `/metrics` is
+unauthenticated and carries reconcile counts, policy-violation counts and
+GitHub rate-limit state; `/healthz` and `/readyz` are unauthenticated too.
+Widening a path to `/` puts all of them on the public hostname. Add `/api/`
+only if workflows outside the cluster call `/api/check` or `/api/reconcile`,
+and configure `oidc.audience` before you do.
 
 ### Ingress (Traditional)
 
 ```bash
-helm install repo-settings oci://ghcr.io/depthmark-lab/charts/repo-settings \
+helm install repo-settings oci://ghcr.io/depthmark/charts/repo-settings \
   --set app.existingSecret="my-repo-settings-creds" \
   --set ingress.enabled=true \
   --set ingress.className="nginx" \
@@ -75,7 +144,7 @@ helm install repo-settings oci://ghcr.io/depthmark-lab/charts/repo-settings \
 Requires Gateway API CRDs.
 
 ```bash
-helm install repo-settings oci://ghcr.io/depthmark-lab/charts/repo-settings \
+helm install repo-settings oci://ghcr.io/depthmark/charts/repo-settings \
   --set app.existingSecret="my-repo-settings-creds" \
   --set httproute.enabled=true \
   --set httproute.parentRefs[0].name="my-gateway" \
@@ -88,9 +157,13 @@ Three probes work together:
 
 | Probe | Path | Purpose |
 | --- | --- | --- |
-| startup | `/readyz` | Gates liveness/readiness until boot completes (slow GitHub API validation) |
+| startup | `/readyz` | Gates liveness and readiness until boot completes, so a slow start cannot trip a restart loop |
 | liveness | `/healthz` | Restarts the pod if the process is wedged |
-| readiness | `/readyz` | Holds traffic until the GitHub App is validated against the API |
+| readiness | `/readyz` | Drains the pod from the Service during shutdown, when `/readyz` starts returning 503 |
+
+`/readyz` reports process readiness only. It does not check GitHub reachability
+or policy availability, so a pod holding a revoked App credential still reports
+ready and fails at reconcile time instead.
 
 ## Testing
 
@@ -105,7 +178,7 @@ The tests validate `/healthz`, `/readyz`, and (when monitoring is enabled) `/met
 ## Upgrade
 
 ```bash
-helm upgrade repo-settings oci://ghcr.io/depthmark-lab/charts/repo-settings \
+helm upgrade repo-settings oci://ghcr.io/depthmark/charts/repo-settings \
   --set app.existingSecret="my-repo-settings-creds"
 ```
 
@@ -124,7 +197,12 @@ helm uninstall repo-settings
 - Hardened security context (non-root, read-only filesystem, dropped capabilities)
 - Resource requests and limits with sensible defaults
 - Prometheus metrics with ServiceMonitor / PodMonitor
-- Supports either inline credentials or an existing Kubernetes Secret
+- Supports either inline credentials or an existing Kubernetes Secret, with configurable key names
+- Optional file-mounted private key (`PRIVATE_KEY_PATH`) instead of an environment variable
+- OIDC or static-token authentication for the privileged `/api` routes
+- Render-time validation mirroring the binary's startup checks, so a misconfiguration fails `helm install` instead of crash-looping
+- ConfigMap checksum on the pod template, so a configuration change rolls the Deployment
+- Optional NetworkPolicy and CiliumNetworkPolicy, and a PodDisruptionBudget
 - Helm test hooks for deployment validation
 
 ## Security
@@ -136,3 +214,9 @@ The chart enforces security best practices:
 - Dropped Linux capabilities
 - Probes for auto-recovery
 - Credentials can be sourced from a pre-created Kubernetes Secret (no plaintext in values)
+- Refuses to render without a webhook secret and an `/api` credential, rather than
+  letting the service degrade to an anonymous GitHub client — an anonymous read of
+  a private repository returns 404, which the loader treats as "unmanaged", so every
+  PR check would pass with 0 diffs whether or not the settings actually match
+- Ingress and HTTPRoute publish only `/webhook` by default, keeping the
+  unauthenticated `/metrics` endpoint off the public hostname

@@ -1,0 +1,8 @@
+# CI test values: the local-development escape hatch. Renders with no
+# credentials at all, which is the only configuration the chart permits that.
+config:
+  allowUnauthenticated: true
+  logLevel: debug
+replicaCount: 1
+pdb:
+  enabled: false

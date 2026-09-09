@@ -1,3 +1,4 @@
+{{- include "repo-settings.validateConfig" . -}}
 {{- if .Values.httproute.enabled }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -32,9 +33,11 @@ spec:
     {{- end }}
   rules:
     - matches:
+        {{- range .Values.httproute.paths }}
         - path:
-            type: PathPrefix
-            value: /
+            type: {{ .type | default "PathPrefix" }}
+            value: {{ .path | quote }}
+        {{- end }}
       backendRefs:
         - name: {{ include "repo-settings.fullname" . }}
           port: {{ .Values.service.port }}

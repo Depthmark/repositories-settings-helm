@@ -4,6 +4,8 @@ templates:
 release:
   name: test
   namespace: repo-settings
+values:
+  - ../ci/default-values.yaml
 tests:
   # -------------------------------------------------------------------------
   # Basic rendering
@@ -27,12 +29,12 @@ tests:
           path: spec.type
           value: ClusterIP
 
-  - it: should use default port 3000 with http target
+  - it: should use default port 8080 with http target
     asserts:
       - contains:
           path: spec.ports
           content:
-            port: 3000
+            port: 8080
             targetPort: http
             protocol: TCP
             name: http

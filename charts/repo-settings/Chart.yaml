@@ -1,15 +1,20 @@
 apiVersion: v2
 name: repo-settings
-description: GitHub App for declarative repository configuration-as-code
+description: Declarative GitHub repository configuration-as-code — reconciles repository settings from YAML in each repository
 type: application
-version: 1.2.0
-appVersion: "1.0.0"
+version: 0.1.0
+appVersion: "0.1.1"
 keywords:
   - github
-  - probot
+  - github-app
   - repository-settings
   - configuration-as-code
+  - gitops
   - compliance
-home: https://github.com/Depthmark-Lab/repo-settings
+home: https://github.com/Depthmark/repositories-settings-helm
 sources:
-  - https://github.com/Depthmark-Lab/repo-settings
+  - https://github.com/Depthmark/repositories-settings-helm
+  - https://github.com/Depthmark/repositories-settings
+maintainers:
+  - name: Depthmark
+    url: https://github.com/Depthmark

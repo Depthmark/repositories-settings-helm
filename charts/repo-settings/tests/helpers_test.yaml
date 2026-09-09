@@ -2,6 +2,7 @@ suite: Template Helpers
 templates:
   - deployment.yaml
   - secret.yaml
+  - configmap.yaml
 release:
   name: test
   namespace: repo-settings
@@ -96,7 +97,7 @@ tests:
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: "^ghcr.io/depthmark-lab/repo-settings:.+"
+          pattern: "^ghcr.io/depthmark/repositories-settings:.+"
 
   - it: should use explicit tag over appVersion
     template: deployment.yaml
@@ -105,18 +106,18 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: "ghcr.io/depthmark-lab/repo-settings:v2.0.0"
+          value: "ghcr.io/depthmark/repositories-settings:v2.0.0"
 
   - it: should prepend registry when set
     template: deployment.yaml
     set:
       image.registry: ghcr.io
-      image.repository: depthmark-lab/repo-settings
+      image.repository: depthmark/repositories-settings
       image.tag: latest
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: "ghcr.io/depthmark-lab/repo-settings:latest"
+          value: "ghcr.io/depthmark/repositories-settings:latest"
 
   - it: should not prepend registry when empty
     template: deployment.yaml

@@ -5,6 +5,8 @@ templates:
 release:
   name: test
   namespace: repo-settings
+values:
+  - ../ci/default-values.yaml
 tests:
   # =========================================================================
   # Ingress
@@ -86,7 +88,7 @@ tests:
           value: repo-settings.example.com
       - equal:
           path: spec.rules[0].http.paths[0].path
-          value: /
+          value: /webhook
       - equal:
           path: spec.rules[0].http.paths[0].pathType
           value: Prefix
@@ -101,7 +103,7 @@ tests:
           value: test-repo-settings
       - equal:
           path: spec.rules[0].http.paths[0].backend.service.port.number
-          value: 3000
+          value: 8080
 
   - it: should configure TLS
     template: ingress.yaml
@@ -277,3 +279,113 @@ tests:
       - equal:
           path: metadata.annotations["custom"]
           value: value
+
+  # =========================================================================
+  # Public surface
+  # =========================================================================
+  # /metrics is unauthenticated and carries reconcile counts, policy-violation
+  # counts and GitHub rate-limit state, so neither router publishes it by
+  # default.
+  - it: should publish only /webhook by default on Ingress
+    template: ingress.yaml
+    set:
+      ingress.enabled: true
+    asserts:
+      - lengthEqual:
+          path: spec.rules[0].http.paths
+          count: 1
+      - equal:
+          path: spec.rules[0].http.paths[0].path
+          value: /webhook
+
+  - it: should publish additional paths when explicitly configured
+    template: ingress.yaml
+    set:
+      ingress.enabled: true
+      ingress.hosts:
+        - host: repo-settings.example.com
+          paths:
+            - path: /webhook
+              pathType: Prefix
+            - path: /api/
+              pathType: Prefix
+    asserts:
+      - lengthEqual:
+          path: spec.rules[0].http.paths
+          count: 2
+      - equal:
+          path: spec.rules[0].http.paths[1].path
+          value: /api/
+
+  - it: should publish only /webhook by default on HTTPRoute
+    template: httproute.yaml
+    set:
+      httproute.enabled: true
+      httproute.parentRefs:
+        - name: my-gateway
+    asserts:
+      - lengthEqual:
+          path: spec.rules[0].matches
+          count: 1
+      - equal:
+          path: spec.rules[0].matches[0].path.value
+          value: /webhook
+      - equal:
+          path: spec.rules[0].matches[0].path.type
+          value: PathPrefix
+
+  - it: should render configured HTTPRoute path matches
+    template: httproute.yaml
+    set:
+      httproute.enabled: true
+      httproute.parentRefs:
+        - name: my-gateway
+      httproute.paths:
+        - path: /webhook
+          type: PathPrefix
+        - path: /api/check
+          type: Exact
+    asserts:
+      - lengthEqual:
+          path: spec.rules[0].matches
+          count: 2
+      - equal:
+          path: spec.rules[0].matches[1].path.type
+          value: Exact
+      - equal:
+          path: spec.rules[0].matches[1].path.value
+          value: /api/check
+
+  - it: should default a path match type to PathPrefix
+    template: httproute.yaml
+    set:
+      httproute.enabled: true
+      httproute.parentRefs:
+        - name: my-gateway
+      httproute.paths:
+        - path: /webhook
+    asserts:
+      - equal:
+          path: spec.rules[0].matches[0].path.type
+          value: PathPrefix
+
+  # Gateway API reads a rule with no matches as matching every path, which
+  # would publish /metrics on the Gateway.
+  - it: should refuse an HTTPRoute with no path matches
+    template: httproute.yaml
+    set:
+      httproute.enabled: true
+      httproute.parentRefs:
+        - name: my-gateway
+      httproute.paths: []
+    asserts:
+      - failedTemplate:
+          errorMessage: "httproute.paths may not be empty — Gateway API reads a rule with no matches as matching every path, which would publish the unauthenticated /metrics endpoint"
+
+  - it: should refuse an HTTPRoute with no parentRefs
+    template: httproute.yaml
+    set:
+      httproute.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "httproute.enabled requires httproute.parentRefs — an HTTPRoute with no parent is never attached to a Gateway"
