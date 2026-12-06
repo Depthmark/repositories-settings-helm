@@ -4,11 +4,11 @@ name: Release Helm
 on:
   push:
     tags:
-      - "hello-world-v*"
+      - "repo-settings-v*"
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Helm release tag (e.g., hello-world-v1.2.3). Use to retry a failed release."
+        description: "Helm release tag (e.g., repo-settings-v1.2.3). Use to retry a failed release."
         required: true
         type: string
 
@@ -19,7 +19,7 @@ jobs:
     uses: Depthmark/reusable-workflows/.github/workflows/helm-package-push.yml@b75184a59af82875f02abd547e57645ffcdcd91a # v1.0.1
     with:
       tag_name: ${{ inputs.tag_name || github.ref_name }}
-      chart-dir: "charts/hello-world"
+      chart-dir: "charts/repo-settings"
       # Cosign signing works on all GitHub plans.
       sign: true
       # Attestation (SLSA provenance) requires GitHub Enterprise Cloud for

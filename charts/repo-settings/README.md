@@ -1,0 +1,373 @@
+# repo-settings
+
+![Version: 0.1.0](https://img.shields.io/badge/Version-0.1.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.0.1](https://img.shields.io/badge/AppVersion-0.0.1-informational?style=flat-square)
+
+A Kubernetes Helm chart for deploying [repo-settings](https://github.com/Depthmark/repositories-settings) — a GitHub App for declarative repository configuration-as-code.
+
+The app exposes a webhook endpoint that GitHub calls when configured repositories change. It then reconciles repository settings (branch protection, rulesets, teams, collaborators, etc.) from `.github/settings/*.yml` in each repository, providing GitOps-style compliance for GitHub repositories.
+
+**Homepage:** <https://github.com/Depthmark/repositories-settings-helm>
+
+## Source Code
+
+* <https://github.com/Depthmark/repositories-settings-helm>
+* <https://github.com/Depthmark/repositories-settings>
+
+## Prerequisites
+
+- Kubernetes 1.19+
+- Helm 3.0+
+- A [GitHub App](https://docs.github.com/en/apps) registered with the required permissions
+- The GitHub App ID, webhook secret, and private key
+- A credential for the privileged `/api` routes: an OIDC audience (recommended) or a static API token. The service refuses to start without one, even when nothing calls the API
+
+## Installation
+
+### From OCI Registry (recommended)
+
+```bash
+# Option A — let the chart create the credentials Secret
+helm install repo-settings oci://ghcr.io/depthmark/charts/repo-settings \
+  --set app.appId="YOUR_APP_ID" \
+  --set app.webhookSecret="YOUR_WEBHOOK_SECRET" \
+  --set-file app.privateKey=/path/to/private-key.pem \
+  --set oidc.audience="repo-settings"
+```
+
+```bash
+# Option B — reference an existing Secret
+kubectl create secret generic my-repo-settings-creds \
+  --from-literal=APP_ID="YOUR_APP_ID" \
+  --from-literal=WEBHOOK_SECRET="YOUR_WEBHOOK_SECRET" \
+  --from-file=PRIVATE_KEY=/path/to/private-key.pem
+
+helm install repo-settings oci://ghcr.io/depthmark/charts/repo-settings \
+  --set app.existingSecret="my-repo-settings-creds" \
+  --set oidc.audience="repo-settings"
+```
+
+### From Source
+
+```bash
+git clone https://github.com/Depthmark/repositories-settings-helm.git
+cd repositories-settings-helm
+
+helm install repo-settings charts/repo-settings \
+  --set app.appId="YOUR_APP_ID" \
+  --set app.webhookSecret="YOUR_WEBHOOK_SECRET" \
+  --set-file app.privateKey=/path/to/private-key.pem \
+  --set oidc.audience="repo-settings"
+```
+
+> **Note:** When using `app.existingSecret`, the referenced Secret must contain
+> keys `APP_ID`, `WEBHOOK_SECRET`, and `PRIVATE_KEY`. Rename them with
+> `app.existingSecretKeys`. A key the Secret does **not** carry has to be listed
+> in `app.existingSecretOptionalKeys` — a `secretKeyRef` to a missing key stops
+> the pod with `CreateContainerConfigError` rather than leaving the variable unset.
+> `API_TOKEN` is already treated as optional by default.
+
+## Use it in a repository
+
+A managed repository needs no workflow. The GitHub App does the work from its
+webhooks:
+
+1. Point the App's webhook URL at this release's `/webhook` path, and install
+   the App on the repository or on every repository of the organization.
+2. Open a pull request that adds or edits `.github/settings/*.yml`. The App
+   dry-runs the pull request head and posts the planned changes, or the
+   validation errors, as a sticky comment.
+3. Merge it. The push to the default branch applies the configuration. Comment
+   `@<app.slug> recheck` to refresh the diff, or `@<app.slug> apply` to
+   re-apply without a new commit.
+
+Do not add a workflow that calls `/api/check` on pull requests: the App already
+comments there, and both would post.
+
+## API authentication
+
+The privileged `/api` routes are for operators who script a run. They accept
+two credentials, and the chart refuses to render without at least one (set
+`config.allowUnauthenticated=true` to opt out for local development).
+
+**OIDC — recommended.** Set `oidc.audience` and have the GitHub Actions job that
+calls the API send the identity token GitHub mints for it. The token's signed
+claims name the repository the job runs in, and the service will only act on
+that repository; a request for any other returns `403`. Request the token for
+the same audience in that job.
+
+```bash
+--set oidc.audience="repo-settings" \
+--set oidc.requireImmutableSubject=true
+```
+
+`oidc.requireImmutableSubject` rejects an Actions token whose subject omits the
+numeric owner and repository IDs. Numeric IDs survive a rename and names do not,
+so a repository renamed into a victim's old name cannot inherit its authorization.
+
+**Static token.** Set `app.apiToken` and send it as a bearer. It is not
+repository-scoped: whoever holds it can reconcile every repository the App is
+installed in. Use it only where OIDC is unavailable.
+
+## Private key delivery
+
+By default the PEM reaches the container through the `PRIVATE_KEY` environment
+variable. Set `app.privateKeyFile.enabled=true` to mount it as a read-only file
+and pass `PRIVATE_KEY_PATH` instead, which keeps the key out of the pod's
+environment — where it is otherwise readable by anything that can reach
+`/proc/1/environ` or a crash dump. The PEM still comes from the same Secret.
+
+```bash
+--set app.existingSecret="my-repo-settings-creds" \
+--set app.privateKeyFile.enabled=true
+```
+
+## Org defaults and policy
+
+Set `config.orgAdminRepo` to layer organization-wide defaults under every
+repository's own configuration and enforce an admin policy on the result.
+`owner/name` pins one repository; a bare `name` resolves inside each target's
+own owner, which is what a multi-org install wants. The admin layer is cached
+for five minutes, so policy edits take up to that long to take effect.
+
+Use `app.disabledResources` to refuse whole lanes regardless of what a
+repository's YAML asks for — the way to keep a shared deployment from letting
+every consuming repository mutate Pages, Actions secrets, or deploy keys. The
+chart rejects unknown keys at render time, because the binary would ignore a
+typo and leave that lane enabled.
+
+## Values
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| affinity | object | `{}` | Affinity rules |
+| app.apiToken | string | `""` | Static bearer token for the privileged `/api` routes (`API_TOKEN`). NOT repository-scoped: whoever holds it can reconcile every repository the App is installed in. Prefer `oidc.audience`, which binds each request to the repository whose workflow minted the token. Set one or the other (or both) unless `config.allowUnauthenticated`. |
+| app.appId | string | `""` | GitHub App ID (`APP_ID`). Required unless `config.allowUnauthenticated`. |
+| app.disabledResources | list | `[]` | Operator-level deny-set: lanes whose key appears here are skipped during reconcile regardless of what the repo's YAML asks for. Use this to lock down high-blast-radius resources on a shared deployment (e.g. forbid every consuming repo from mutating Pages, Actions secrets, or deploy keys via repo-settings). Renders to the `DISABLED_RESOURCES` env var as a comma-separated list. Hyphens are normalized to underscores by the binary so `deploy-keys` and `deploy_keys` are equivalent. Accepted keys: repository, teams, rulesets, environments, webhooks, autolinks, actions, security, pages, secrets, variables, deploy_keys, custom_properties, collaborators, branches. Disabled sections still validate (`/api/validate` flags them as disabled but `valid: true`); they're surfaced in the dry-run PR comment under the Skipped section so users know why their config didn't apply. |
+| app.existingSecret | string | `""` | Reference an existing Kubernetes Secret instead of rendering one from the values above. Required when the PEM is managed by External Secrets Operator, Vault Secrets Operator, or Sealed Secrets. Key names are mapped by `existingSecretKeys`. |
+| app.existingSecretKeys | object | `{"apiToken":"API_TOKEN","appId":"APP_ID","privateKey":"PRIVATE_KEY","webhookSecret":"WEBHOOK_SECRET"}` | Secret keys the Deployment reads. Override when an existing Secret uses different key names; the chart never renames keys inside a Secret it does not own. `apiToken` is only read when `apiToken` or `oidc.audience` make it relevant — see `existingSecretOptionalKeys`. |
+| app.existingSecretKeys.apiToken | string | `"API_TOKEN"` | Key holding the static API bearer token |
+| app.existingSecretKeys.appId | string | `"APP_ID"` | Key holding the GitHub App ID |
+| app.existingSecretKeys.privateKey | string | `"PRIVATE_KEY"` | Key holding the private key PEM |
+| app.existingSecretKeys.webhookSecret | string | `"WEBHOOK_SECRET"` | Key holding the webhook HMAC secret |
+| app.existingSecretOptionalKeys | list | `["apiToken"]` | Keys the chart must NOT wire into the Deployment because the referenced Secret does not contain them. A `secretKeyRef` to a missing key blocks pod start with `CreateContainerConfigError`, so an existing Secret that carries no `API_TOKEN` must say so here. Accepted entries: appId, webhookSecret, privateKey, apiToken. With an inline (chart-rendered) Secret this is inferred from which values are set and does not need to be listed. |
+| app.privateKey | string | `""` | The App's private key PEM (`PRIVATE_KEY`). Required unless `config.allowUnauthenticated`. Prefer `existingSecret` in production so the PEM never passes through `values.yaml`, CI logs, or `helm get values`. |
+| app.privateKeyFile | object | `{"enabled":false,"mountPath":"/etc/repo-settings/secrets"}` | Mount the private key as a file and set `PRIVATE_KEY_PATH` instead of passing the PEM through `PRIVATE_KEY`. A file mount keeps the key out of the pod's environment, where it is otherwise visible to anything that can read `/proc/1/environ` or a crash dump. The PEM still comes from the same Secret; only the delivery mechanism changes. |
+| app.privateKeyFile.enabled | bool | `false` | Project the PEM into the container as a file. |
+| app.privateKeyFile.mountPath | string | `"/etc/repo-settings/secrets"` | Directory the Secret is mounted at. The file within it is named after the Secret key holding the PEM (`existingSecretKeys.privateKey`). |
+| app.slug | string | `"repo-settings"` | The bot's @-name (`APP_SLUG`), used to recognise `@<slug> <verb>` PR comment commands. Must match the App's real slug or commands are ignored. |
+| app.webhookSecret | string | `""` | Webhook HMAC secret (`WEBHOOK_SECRET`). `/webhook` rejects every payload without a valid `X-Hub-Signature-256`. Required unless `config.allowUnauthenticated`. |
+| autoscaling.behavior | object | `{}` | HPA scaling behavior (autoscaling/v2 `behavior` block). Tune scale-up and scale-down stabilization windows / policies to add backpressure when a webhook flood would otherwise saturate the existing replicas. Empty by default; the example below is a conservative starting point. |
+| autoscaling.enabled | bool | `false` | Enable Horizontal Pod Autoscaler |
+| autoscaling.maxReplicas | int | `10` | Maximum number of replicas |
+| autoscaling.minReplicas | int | `2` | Minimum number of replicas |
+| autoscaling.targetCPUUtilizationPercentage | int | `80` | Target CPU utilization percentage |
+| commonLabels | object | `{}` | Labels to add to all deployed objects |
+| config.allowUnauthenticated | bool | `false` | Accept missing credentials (`ALLOW_UNAUTHENTICATED=1`). Unsigned webhooks are accepted, privileged API calls are accepted, and the GitHub client runs anonymously. This turns off the chart's render-time credential checks as well. Local development and CI smoke tests only — never in a deployed environment. |
+| config.extra | object | `{}` | Extra entries appended to the ConfigMap as environment variables. Use for configuration this chart does not model yet. Values are stringified. |
+| config.githubApiUrl | string | `"https://api.github.com"` | GitHub API base URL (`GITHUB_API_URL`). Override for GitHub Enterprise Server, e.g. `https://ghe.example.com/api/v3`. |
+| config.logLevel | string | `"info"` | Log level (`LOG_LEVEL`): debug, info, warn, or error. |
+| config.orgAdminRepo | string | `""` | Org admin repository (`ORG_ADMIN_REPO`) supplying org-wide defaults and the admin policy layered under every repository's own configuration. `owner/name` pins one repository; a bare `name` resolves inside each target's own owner, which is what a multi-org install wants. Empty means no org defaults and no policy enforcement. The admin layer is cached for five minutes, so policy edits take up to that long to take effect. |
+| extraEnv | list | `[]` | Extra environment variables |
+| extraVolumeMounts | list | `[]` | Extra volume mounts for the container |
+| extraVolumes | list | `[]` | Extra volumes for the pod |
+| fullnameOverride | string | `""` | Override the full release name |
+| httproute.annotations | object | `{}` | HTTPRoute annotations |
+| httproute.enabled | bool | `false` | Enable HTTPRoute |
+| httproute.hostnames | list | `[]` | Hostnames for routing |
+| httproute.parentRefs | list | `[]` | Gateway parent references. Each entry supports name, kind, group, namespace, sectionName. |
+| httproute.paths | list | `[{"path":"/webhook","type":"PathPrefix"}]` | Path matches routed to the Service, scoped the same way as `ingress.hosts`. Each entry takes a `path` and a `type` (`PathPrefix` or `Exact`). The list may not be empty: Gateway API reads a rule with no matches as matching every path, which would publish `/metrics`. |
+| image.digest | string | `""` | Image digest in `sha256:<hex>` form. When set, the chart renders `repository@digest` and `tag` is ignored. Pin by digest in production so the deployed bytes are immutable and verifiable by cosign / Kyverno `verifyImages` / Sigstore policy-controller. Tag-based pulls can silently change underneath you when a tag is overwritten upstream; digest pulls cannot. Use `crane digest <image:tag>` (or `docker buildx imagetools inspect`) to resolve a tag to its digest before setting this. |
+| image.pullPolicy | string | `"IfNotPresent"` | Image pull policy. With a tag pull, `IfNotPresent` is fine; with a digest pull, the kubelet treats the digest as immutable and skips re-pull regardless of policy. |
+| image.registry | string | `"ghcr.io"` | Image registry |
+| image.repository | string | `"depthmark/repositories-settings"` | Image repository |
+| image.tag | string | `""` | Image tag (defaults to Chart.appVersion). Ignored when `digest` is set. |
+| imagePullSecrets | list | `[]` | Secrets for pulling images from private registries |
+| ingress.annotations | object | `{}` | Ingress annotations |
+| ingress.className | string | `""` | Ingress class name |
+| ingress.enabled | bool | `false` | Enable Ingress |
+| ingress.hosts | list | `[{"host":"repo-settings.example.com","paths":[{"path":"/webhook","pathType":"Prefix"}]}]` | Ingress host rules. The default publishes only what has to be reachable from outside the cluster: `/webhook`, which GitHub calls. `/metrics` is unauthenticated and carries reconcile counts, policy-violation counts and GitHub rate-limit state; `/healthz` and `/readyz` are unauthenticated too. Widening a path to `/` puts all of them on the public hostname. Add `/api/` here only if operator scripts outside the cluster call `/api/reconcile` or `/api/check` — managed repositories need no workflow, since the App dry-runs pull requests from its webhooks — and set `oidc.audience` before you do. `/api/validate` is unauthenticated by design, and the other two are only as strong as the credential you configure. |
+| ingress.tls | list | `[]` | TLS configuration |
+| nameOverride | string | `""` | Override the chart name |
+| networkPolicy.allowKubeDns | bool | `true` | Allow egress to kube-dns (UDP/TCP 53). Applies to whichever policy kinds are enabled. Required for any FQDN/external lookup to resolve. |
+| networkPolicy.cilium.enabled | bool | `false` | Render a CiliumNetworkPolicy. |
+| networkPolicy.cilium.extraEgress | list | `[]` | Free-form egress rules merged into the policy. |
+| networkPolicy.cilium.extraIngress | list | `[]` | Free-form ingress rules merged into the policy. |
+| networkPolicy.cilium.fqdns | list | `[]` | FQDNSelector entries allowed for egress on TCP 443. Each entry is a `matchName` or `matchPattern` map. Typical destinations for this app: api.github.com (GitHub REST API). |
+| networkPolicy.cilium.fromEndpoints | list | `[]` | EndpointSelector entries allowed to reach the Service port. |
+| networkPolicy.native.cidrs | list | `[]` | External CIDR ranges allowed for egress on TCP 443 (e.g. GitHub API). Operators must populate this for their environment. |
+| networkPolicy.native.enabled | bool | `false` | Render a native NetworkPolicy. Sets policyTypes: [Ingress, Egress]; rules not listed are denied. |
+| networkPolicy.native.extraEgress | list | `[]` | Free-form egress rules merged into the policy (NetworkPolicyEgressRule shape). |
+| networkPolicy.native.extraIngress | list | `[]` | Free-form ingress rules merged into the policy (NetworkPolicyIngressRule shape). |
+| networkPolicy.native.from | list | `[]` | NetworkPolicyPeer entries allowed to reach the Service port. Empty list means no in-cluster ingress is permitted. |
+| nodeSelector | object | `{}` | Node selector |
+| oidc.audience | string | `""` | Expected `aud` claim (`OIDC_AUDIENCE`). Setting it enables OIDC. It has no default on purpose: the audience is what stops a token minted for some other relying party on the same issuer from being replayed here, so choose a value and set the same one in the workflow requesting the token. |
+| oidc.issuers | list | `[]` | Trusted issuers (`OIDC_ISSUERS`), rendered as a comma-separated list. Each must be `https`. Empty uses the binary's default, the GitHub Actions issuer. Setting issuers without `audience` is refused at render time, as it is by the binary at startup. |
+| oidc.requireImmutableSubject | bool | `false` | Reject an Actions token whose `sub` omits the numeric owner and repository IDs (`OIDC_REQUIRE_IMMUTABLE_SUBJECT=1`). Numeric IDs survive a rename; names do not, so a repository renamed into a victim's old name cannot inherit its authorization. Requires workflows to mint tokens with immutable subject claims. |
+| oidc.trustedJwksHosts | list | `[]` | Per-issuer JWKS host exceptions (`OIDC_TRUSTED_JWKS_HOSTS`), as `issuer=host[,host]` entries joined with spaces. The default pins JWKS discovery to the issuer's own host; add an entry only when an issuer genuinely serves its keys elsewhere. |
+| pdb.enabled | bool | `true` | Create a PodDisruptionBudget. Recommended whenever replicaCount > 1 or autoscaling is enabled, so a node drain cannot evict every replica at once. |
+| pdb.maxUnavailable | string | `nil` | Maximum number of pods that may be unavailable during a voluntary disruption. Set this OR minAvailable, not both. |
+| pdb.minAvailable | int | `1` | Minimum number of pods that must remain available during a voluntary disruption. Mutually exclusive with maxUnavailable. Defaults to 1 when neither field is set. |
+| podAnnotations | object | `{}` | Additional pod annotations |
+| podLabels | object | `{}` | Additional pod labels |
+| podMonitor.annotations | object | `{}` | Annotations for the PodMonitor |
+| podMonitor.enabled | bool | `false` | Whether to create a PodMonitor |
+| podMonitor.honorLabels | bool | `false` | Honor labels |
+| podMonitor.interval | string | `"30s"` | Scrape interval |
+| podMonitor.labels | object | `{}` | Additional labels for the PodMonitor |
+| podMonitor.metricRelabelings | list | `[]` | Metric relabeling configs |
+| podMonitor.namespace | string | `""` | Namespace where the PodMonitor should be created (defaults to release namespace) |
+| podMonitor.path | string | `"/metrics"` | Path to scrape metrics from |
+| podMonitor.relabelings | list | `[]` | Relabeling configs |
+| podMonitor.scrapeTimeout | string | `"10s"` | Scrape timeout |
+| podSecurityContext.fsGroup | int | `10001` | Filesystem group |
+| podSecurityContext.runAsGroup | int | `10001` | GID to run as |
+| podSecurityContext.runAsNonRoot | bool | `true` | Require non-root user |
+| podSecurityContext.runAsUser | int | `10001` | UID to run as |
+| podSecurityContext.seccompProfile | object | `{"type":"RuntimeDefault"}` | Seccomp profile applied to all containers in the pod |
+| probes.liveness.enabled | bool | `true` | Enable liveness probe |
+| probes.liveness.failureThreshold | int | `3` | Failure threshold for liveness probe |
+| probes.liveness.initialDelaySeconds | int | `10` | Initial delay before liveness probe starts |
+| probes.liveness.periodSeconds | int | `30` | Period between liveness probes |
+| probes.liveness.timeoutSeconds | int | `3` | Timeout for liveness probe |
+| probes.readiness.enabled | bool | `true` | Enable readiness probe |
+| probes.readiness.failureThreshold | int | `3` | Failure threshold for readiness probe |
+| probes.readiness.initialDelaySeconds | int | `5` | Initial delay before readiness probe starts |
+| probes.readiness.periodSeconds | int | `10` | Period between readiness probes |
+| probes.readiness.timeoutSeconds | int | `3` | Timeout for readiness probe |
+| probes.startup.enabled | bool | `true` | Enable startup probe |
+| probes.startup.failureThreshold | int | `12` | Failure threshold for startup probe (12 × 5s = 60s window for boot) |
+| probes.startup.initialDelaySeconds | int | `5` | Initial delay before startup probe starts |
+| probes.startup.periodSeconds | int | `5` | Period between startup probes |
+| probes.startup.timeoutSeconds | int | `3` | Timeout for startup probe |
+| replicaCount | int | `2` | Number of replicas. Defaulted to 2 so a node drain or single-pod OOM does not drop the webhook receiver entirely. Override to 1 only for dev. |
+| resources | object | `{"limits":{"cpu":"200m","memory":"256Mi"},"requests":{"cpu":"50m","memory":"128Mi"}}` | Resource requests and limits |
+| revisionHistoryLimit | int | `5` | Maximum number of old ReplicaSets retained for `kubectl rollout undo`. Higher = deeper rollback window but more etcd objects; lower = leaner cluster state but fewer rollback targets. Set to 0 to disable rollback entirely. The Kubernetes default is 10; 5 is a balance for this chart. |
+| securityContext.allowPrivilegeEscalation | bool | `false` | Disallow privilege escalation |
+| securityContext.capabilities.drop | list | `["ALL"]` | Linux capabilities to drop |
+| securityContext.readOnlyRootFilesystem | bool | `true` | Read-only root filesystem |
+| securityContext.seccompProfile | object | `{"type":"RuntimeDefault"}` | Seccomp profile for the container (overrides pod-level profile) |
+| service.annotations | object | `{}` | Service annotations |
+| service.port | int | `8080` | Service port |
+| service.targetPort | int | `8080` | Container port the app listens on. The chart derives the binary's `ADDR` from this value, so the two cannot drift. |
+| service.type | string | `"ClusterIP"` | Service type |
+| serviceAccount.annotations | object | `{}` | Annotations to add to the service account |
+| serviceAccount.automountServiceAccountToken | bool | `false` | Whether to automount the service account token |
+| serviceAccount.create | bool | `true` | Whether to create a service account |
+| serviceAccount.name | string | `""` | Name of the service account (defaults to fullname) |
+| serviceMonitor.annotations | object | `{}` | Annotations for the ServiceMonitor |
+| serviceMonitor.enabled | bool | `false` | Whether to create a ServiceMonitor |
+| serviceMonitor.honorLabels | bool | `false` | Honor labels |
+| serviceMonitor.interval | string | `"30s"` | Scrape interval |
+| serviceMonitor.labels | object | `{}` | Additional labels for the ServiceMonitor |
+| serviceMonitor.metricRelabelings | list | `[]` | Metric relabeling configs |
+| serviceMonitor.namespace | string | `""` | Namespace where the ServiceMonitor should be created (defaults to release namespace) |
+| serviceMonitor.path | string | `"/metrics"` | Path to scrape metrics from |
+| serviceMonitor.relabelings | list | `[]` | Relabeling configs |
+| serviceMonitor.scrapeTimeout | string | `"10s"` | Scrape timeout |
+| terminationGracePeriodSeconds | int | `30` | Pod terminationGracePeriodSeconds. Time the kubelet waits between SIGTERM and SIGKILL during pod shutdown. Must comfortably exceed in-flight webhook processing time so requests can complete before the container is killed. Setting this too low drops connections during rolling updates and node drains; setting it very high slows down voluntary disruptions but does not affect normal pod startup. |
+| tolerations | list | `[]` | Tolerations |
+| topologySpreadConstraints | list | `[]` | Topology spread constraints |
+
+## Ingress & Routing
+
+GitHub must reach the webhook endpoint over the public internet. Expose the
+service via Ingress or HTTPRoute.
+
+Both default to publishing `/webhook` and nothing else. `/metrics` is
+unauthenticated and carries reconcile counts, policy-violation counts and
+GitHub rate-limit state; `/healthz` and `/readyz` are unauthenticated too.
+Widening a path to `/` puts all of them on the public hostname. Add `/api/`
+only if operator scripts outside the cluster call `/api/reconcile` or
+`/api/check`, and configure `oidc.audience` before you do.
+
+### Ingress (Traditional)
+
+```bash
+helm install repo-settings oci://ghcr.io/depthmark/charts/repo-settings \
+  --set app.existingSecret="my-repo-settings-creds" \
+  --set ingress.enabled=true \
+  --set ingress.className="nginx" \
+  --set ingress.hosts[0].host="repo-settings.example.com"
+```
+
+### HTTPRoute (Gateway API)
+
+Requires Gateway API CRDs.
+
+```bash
+helm install repo-settings oci://ghcr.io/depthmark/charts/repo-settings \
+  --set app.existingSecret="my-repo-settings-creds" \
+  --set httproute.enabled=true \
+  --set httproute.parentRefs[0].name="my-gateway" \
+  --set httproute.hostnames[0]="repo-settings.example.com"
+```
+
+## Probes
+
+Three probes work together:
+
+| Probe | Path | Purpose |
+| --- | --- | --- |
+| startup | `/readyz` | Gates liveness and readiness until boot completes, so a slow start cannot trip a restart loop |
+| liveness | `/healthz` | Restarts the pod if the process is wedged |
+| readiness | `/readyz` | Drains the pod from the Service during shutdown, when `/readyz` starts returning 503 |
+
+`/readyz` reports process readiness only. It does not check GitHub reachability
+or policy availability, so a pod holding a revoked App credential still reports
+ready and fails at reconcile time instead.
+
+## Testing
+
+After deploying, run the built-in Helm tests:
+
+```bash
+helm test repo-settings
+```
+
+The tests validate `/healthz`, `/readyz`, and (when monitoring is enabled) `/metrics`.
+
+## Upgrade
+
+```bash
+helm upgrade repo-settings oci://ghcr.io/depthmark/charts/repo-settings \
+  --set app.existingSecret="my-repo-settings-creds"
+```
+
+## Uninstall
+
+```bash
+helm uninstall repo-settings
+```
+
+## Features
+
+- Multi-replica deployment with optional Horizontal Pod Autoscaling
+- Startup, liveness, and readiness probes (`/healthz`, `/readyz`)
+- Ingress support (Kubernetes API)
+- HTTPRoute support (Gateway API)
+- Hardened security context (non-root, read-only filesystem, dropped capabilities)
+- Resource requests and limits with sensible defaults
+- Prometheus metrics with ServiceMonitor / PodMonitor
+- Supports either inline credentials or an existing Kubernetes Secret, with configurable key names
+- Optional file-mounted private key (`PRIVATE_KEY_PATH`) instead of an environment variable
+- OIDC or static-token authentication for the privileged `/api` routes
+- Render-time validation mirroring the binary's startup checks, so a misconfiguration fails `helm install` instead of crash-looping
+- ConfigMap checksum on the pod template, so a configuration change rolls the Deployment
+- Optional NetworkPolicy and CiliumNetworkPolicy, and a PodDisruptionBudget
+- Helm test hooks for deployment validation
+
+## Security
+
+The chart enforces security best practices:
+- Runs as non-root user (UID 10001)
+- Read-only root filesystem
+- No privilege escalation
+- Dropped Linux capabilities
+- Probes for auto-recovery
+- Credentials can be sourced from a pre-created Kubernetes Secret (no plaintext in values)
+- Refuses to render without a webhook secret and an `/api` credential, rather than
+  letting the service degrade to an anonymous GitHub client — an anonymous read of
+  a private repository returns 404, which the loader treats as "unmanaged", so every
+  PR check would pass with 0 diffs whether or not the settings actually match
+- Ingress and HTTPRoute publish only `/webhook` by default, keeping the
+  unauthenticated `/metrics` endpoint off the public hostname
