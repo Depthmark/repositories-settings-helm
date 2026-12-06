@@ -52,11 +52,19 @@ Point the GitHub App's webhook URL at {{ if .Values.ingress.enabled }}{{ range $
 {{- if .Values.config.allowUnauthenticated }}
 
 WARNING: config.allowUnauthenticated is set.
-  Unsigned webhooks are accepted, privileged /api calls are accepted, and
-  the GitHub client may run anonymously. An anonymous read of a private
-  repository returns 404, which the loader treats as "unmanaged" — so PR
-  checks pass with 0 diffs whether or not the settings actually match.
-  Use this for local development only.
+  Privileged /api calls are accepted, and the GitHub client may run
+  anonymously. An anonymous read of a private repository returns 404, which
+  the loader treats as "unmanaged", so PR checks pass with 0 diffs whether
+  or not the settings actually match. /webhook still verifies every
+  delivery against app.webhookSecret. Use this for local development only.
+{{- end }}
+
+{{- if include "repo-settings.hasSecret" (dict "ctx" $ "key" "webhookSecretNext") }}
+
+NOTE: a second webhook secret (WEBHOOK_SECRET_NEXT) is set, so /webhook
+  accepts deliveries signed with either secret. Once the App's secret on
+  GitHub is the new one, move it into the webhook secret and clear the
+  second one, as the README's "Rotate the webhook secret" describes.
 {{- end }}
 
 {{- if and (not .Values.config.allowUnauthenticated) (not .Values.oidc.audience) }}
@@ -92,7 +100,7 @@ WARNING: ingress path "/" publishes every endpoint on {{ $.Values.ingress.hosts 
 {{- if .Values.app.existingSecret }}
 
 Credentials are read from the existing Secret {{ .Values.app.existingSecret | quote }}, keys:
-  {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "appId") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "webhookSecret") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "privateKey") }}{{ if include "repo-settings.hasSecret" (dict "ctx" $ "key" "apiToken") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "apiToken") }}{{ end }}{{ if include "repo-settings.hasSecret" (dict "ctx" $ "key" "metricsToken") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "metricsToken") }}{{ end }}
+  {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "appId") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "webhookSecret") }}{{ if include "repo-settings.hasSecret" (dict "ctx" $ "key" "webhookSecretNext") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "webhookSecretNext") }}{{ end }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "privateKey") }}{{ if include "repo-settings.hasSecret" (dict "ctx" $ "key" "apiToken") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "apiToken") }}{{ end }}{{ if include "repo-settings.hasSecret" (dict "ctx" $ "key" "metricsToken") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "metricsToken") }}{{ end }}
   Keys the Secret does not carry must be listed in app.existingSecretOptionalKeys,
   or the pod fails to start with CreateContainerConfigError.
 {{- end }}

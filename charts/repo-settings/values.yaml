@@ -143,9 +143,14 @@ app:
   # -- GitHub App ID (`APP_ID`). Required unless `config.allowUnauthenticated`.
   appId: ""
   # -- Webhook HMAC secret (`WEBHOOK_SECRET`). `/webhook` rejects every payload
-  # without a valid `X-Hub-Signature-256`. Required unless
-  # `config.allowUnauthenticated`.
+  # without a valid `X-Hub-Signature-256`. Required, even with
+  # `config.allowUnauthenticated`: the service refuses to start without it.
   webhookSecret: ""
+  # -- A second webhook secret (`WEBHOOK_SECRET_NEXT`), accepted beside
+  # `webhookSecret` while the App's secret rotates, so no delivery is refused
+  # in between. Set it only for the rotation; the README gives the 3 steps.
+  # With `existingSecret`, set `existingSecretKeys.webhookSecretNext` instead.
+  webhookSecretNext: ""
   # -- The App's private key PEM (`PRIVATE_KEY`). Required unless
   # `config.allowUnauthenticated`. Prefer `existingSecret` in production so the
   # PEM never passes through `values.yaml`, CI logs, or `helm get values`.
@@ -204,12 +209,18 @@ app:
     # token existed keeps working on upgrade. Ignored for the chart-rendered
     # Secret, which writes it as `METRICS_AUTH_TOKEN`.
     metricsToken: ""
+    # -- Key holding the second webhook secret during a rotation. Empty by
+    # default, which means `existingSecret` carries none: the pod reads it
+    # only once this names its key, such as `WEBHOOK_SECRET_NEXT`. Clear it
+    # again when the rotation ends. Ignored for the chart-rendered Secret,
+    # which writes it as `WEBHOOK_SECRET_NEXT`.
+    webhookSecretNext: ""
   # -- Keys the chart must NOT wire into the Deployment because the referenced
   # Secret does not contain them. A `secretKeyRef` to a missing key blocks pod
   # start with `CreateContainerConfigError`, so an existing Secret that carries
   # no `API_TOKEN` must say so here. Accepted entries: appId, webhookSecret,
-  # privateKey, apiToken, metricsToken (`metricsToken` is already off until
-  # `existingSecretKeys.metricsToken` names a key). With an inline
+  # privateKey, apiToken, metricsToken, webhookSecretNext (the last two are
+  # already off until `existingSecretKeys` names their key). With an inline
   # (chart-rendered) Secret this is inferred from which values are set and
   # does not need to be listed.
   existingSecretOptionalKeys:
@@ -257,11 +268,11 @@ config:
   # org defaults and no policy enforcement. The admin layer is cached for five
   # minutes, so policy edits take up to that long to take effect.
   orgAdminRepo: ""
-  # -- Accept missing credentials (`ALLOW_UNAUTHENTICATED=1`). Unsigned
-  # webhooks are accepted, privileged API calls are accepted, and the GitHub
-  # client runs anonymously. This turns off the chart's render-time credential
-  # checks as well. Local development and CI smoke tests only — never in a
-  # deployed environment.
+  # -- Accept missing credentials (`ALLOW_UNAUTHENTICATED=1`). Privileged API
+  # calls are accepted and the GitHub client runs anonymously; `/webhook`
+  # still verifies every delivery, so `app.webhookSecret` stays required. This
+  # turns off the chart's other render-time credential checks as well. Local
+  # development and CI smoke tests only, never in a deployed environment.
   allowUnauthenticated: false
   # -- Extra entries appended to the ConfigMap as environment variables. Use
   # for configuration this chart does not model yet. Values are stringified.

@@ -160,6 +160,59 @@ tests:
   # existingSecretKeys.metricsToken names the key, so a Secret made before
   # the token existed never gets a secretKeyRef to a key it lacks.
   # -------------------------------------------------------------------------
+  # -------------------------------------------------------------------------
+  # Second webhook secret during a rotation. Opt-in for an existing Secret,
+  # like the metrics token.
+  # -------------------------------------------------------------------------
+  - it: should not set WEBHOOK_SECRET_NEXT outside a rotation
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WEBHOOK_SECRET_NEXT
+          any: true
+
+  - it: should source WEBHOOK_SECRET_NEXT from the generated Secret
+    template: deployment.yaml
+    set:
+      app.webhookSecretNext: next-secret
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WEBHOOK_SECRET_NEXT
+            valueFrom:
+              secretKeyRef:
+                name: test-repo-settings
+                key: WEBHOOK_SECRET_NEXT
+
+  - it: should read no second webhook secret from an existing Secret by default
+    template: deployment.yaml
+    set:
+      app.existingSecret: my-creds
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WEBHOOK_SECRET_NEXT
+          any: true
+
+  - it: should read the second webhook secret from an existing Secret once its key is named
+    template: deployment.yaml
+    set:
+      app.existingSecret: my-creds
+      app.existingSecretKeys.webhookSecretNext: webhook-secret-next
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WEBHOOK_SECRET_NEXT
+            valueFrom:
+              secretKeyRef:
+                name: my-creds
+                key: webhook-secret-next
+
   - it: should not set METRICS_AUTH_TOKEN without a metrics token
     template: deployment.yaml
     asserts:

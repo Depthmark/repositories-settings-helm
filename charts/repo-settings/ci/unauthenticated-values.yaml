@@ -1,5 +1,9 @@
-# CI test values: the local-development escape hatch. Renders with no
-# credentials at all, which is the only configuration the chart permits that.
+# CI test values: the local-development escape hatch. Renders with no App
+# credentials and no /api credential, which is the only configuration the
+# chart permits that. The webhook secret stays: the service refuses to start
+# without WEBHOOK_SECRET even with ALLOW_UNAUTHENTICATED=1.
+app:
+  webhookSecret: "test-webhook-secret"
 config:
   allowUnauthenticated: true
   logLevel: debug

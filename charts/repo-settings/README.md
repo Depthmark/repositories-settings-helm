@@ -137,6 +137,28 @@ environment — where it is otherwise readable by anything that can reach
 --set app.privateKeyFile.enabled=true
 ```
 
+## Rotate the webhook secret
+
+`/webhook` refuses any delivery whose signature does not match, so changing
+the secret on GitHub first would refuse every delivery until the pods catch
+up. Accept both secrets for the change instead:
+
+1. Set `app.webhookSecretNext` to the new secret and upgrade the release. The
+   pods now accept deliveries signed with either secret.
+2. Change the App's webhook secret on GitHub to the new one.
+3. Move the new secret into `app.webhookSecret`, clear `app.webhookSecretNext`,
+   and upgrade again.
+
+With `app.existingSecret`, add the new secret to that Secret and name its key
+in `app.existingSecretKeys.webhookSecretNext` for step 1; in step 3, write it
+under the `WEBHOOK_SECRET` key and clear `existingSecretKeys.webhookSecretNext`.
+A changed Secret value does not restart the pods on its own, so run
+`kubectl rollout restart deployment/<release>-repo-settings` after editing an
+existing Secret.
+
+`app.webhookSecret` is required in every configuration, `config.allowUnauthenticated`
+included: the service refuses to start without it.
+
 ## Org defaults and policy
 
 Set `config.orgAdminRepo` to layer organization-wide defaults under every
@@ -160,27 +182,29 @@ typo and leave that lane enabled.
 | app.appId | string | `""` | GitHub App ID (`APP_ID`). Required unless `config.allowUnauthenticated`. |
 | app.disabledResources | list | `[]` | Operator-level deny-set: lanes whose key appears here are skipped during reconcile regardless of what the repo's YAML asks for. Use this to lock down high-blast-radius resources on a shared deployment (e.g. forbid every consuming repo from mutating Pages, Actions secrets, or deploy keys via repo-settings). Renders to the `DISABLED_RESOURCES` env var as a comma-separated list. Hyphens are normalized to underscores by the binary so `deploy-keys` and `deploy_keys` are equivalent. Accepted keys: repository, teams, rulesets, environments, webhooks, autolinks, actions, security, pages, secrets, variables, deploy_keys, custom_properties, collaborators, branches. Disabled sections still validate (`/api/validate` flags them as disabled but `valid: true`); they're surfaced in the dry-run PR comment under the Skipped section so users know why their config didn't apply. |
 | app.existingSecret | string | `""` | Reference an existing Kubernetes Secret instead of rendering one from the values above. Required when the PEM is managed by External Secrets Operator, Vault Secrets Operator, or Sealed Secrets. Key names are mapped by `existingSecretKeys`. |
-| app.existingSecretKeys | object | `{"apiToken":"API_TOKEN","appId":"APP_ID","metricsToken":"","privateKey":"PRIVATE_KEY","webhookSecret":"WEBHOOK_SECRET"}` | Secret keys the Deployment reads. Override when an existing Secret uses different key names; the chart never renames keys inside a Secret it does not own. `apiToken` is only read when `apiToken` or `oidc.audience` make it relevant — see `existingSecretOptionalKeys`. |
+| app.existingSecretKeys | object | `{"apiToken":"API_TOKEN","appId":"APP_ID","metricsToken":"","privateKey":"PRIVATE_KEY","webhookSecret":"WEBHOOK_SECRET","webhookSecretNext":""}` | Secret keys the Deployment reads. Override when an existing Secret uses different key names; the chart never renames keys inside a Secret it does not own. `apiToken` is only read when `apiToken` or `oidc.audience` make it relevant — see `existingSecretOptionalKeys`. |
 | app.existingSecretKeys.apiToken | string | `"API_TOKEN"` | Key holding the static API bearer token |
 | app.existingSecretKeys.appId | string | `"APP_ID"` | Key holding the GitHub App ID |
 | app.existingSecretKeys.metricsToken | string | `""` | Key holding the `/metrics` bearer token. Empty by default, which means `existingSecret` carries none: the token is read from that Secret, and the monitors and the metrics `helm test` send it, only once this names its key, such as `METRICS_AUTH_TOKEN`. A Secret made before the token existed keeps working on upgrade. Ignored for the chart-rendered Secret, which writes it as `METRICS_AUTH_TOKEN`. |
 | app.existingSecretKeys.privateKey | string | `"PRIVATE_KEY"` | Key holding the private key PEM |
 | app.existingSecretKeys.webhookSecret | string | `"WEBHOOK_SECRET"` | Key holding the webhook HMAC secret |
-| app.existingSecretOptionalKeys | list | `["apiToken"]` | Keys the chart must NOT wire into the Deployment because the referenced Secret does not contain them. A `secretKeyRef` to a missing key blocks pod start with `CreateContainerConfigError`, so an existing Secret that carries no `API_TOKEN` must say so here. Accepted entries: appId, webhookSecret, privateKey, apiToken, metricsToken (`metricsToken` is already off until `existingSecretKeys.metricsToken` names a key). With an inline (chart-rendered) Secret this is inferred from which values are set and does not need to be listed. |
+| app.existingSecretKeys.webhookSecretNext | string | `""` | Key holding the second webhook secret during a rotation. Empty by default, which means `existingSecret` carries none: the pod reads it only once this names its key, such as `WEBHOOK_SECRET_NEXT`. Clear it again when the rotation ends. Ignored for the chart-rendered Secret, which writes it as `WEBHOOK_SECRET_NEXT`. |
+| app.existingSecretOptionalKeys | list | `["apiToken"]` | Keys the chart must NOT wire into the Deployment because the referenced Secret does not contain them. A `secretKeyRef` to a missing key blocks pod start with `CreateContainerConfigError`, so an existing Secret that carries no `API_TOKEN` must say so here. Accepted entries: appId, webhookSecret, privateKey, apiToken, metricsToken, webhookSecretNext (the last two are already off until `existingSecretKeys` names their key). With an inline (chart-rendered) Secret this is inferred from which values are set and does not need to be listed. |
 | app.metricsToken | string | `""` | Bearer token `GET /metrics` requires (`METRICS_AUTH_TOKEN`). Empty leaves `/metrics` open, and the service logs a warning at start. The endpoint shares the port `/webhook` listens on and carries reconcile, policy-violation and drift counts, so set it whenever something other than Prometheus can reach the pods. The ServiceMonitor, the PodMonitor and the metrics `helm test` send it on their own. Read by repositories-settings 0.0.2 and later. With `existingSecret`, set `existingSecretKeys.metricsToken` instead. |
 | app.privateKey | string | `""` | The App's private key PEM (`PRIVATE_KEY`). Required unless `config.allowUnauthenticated`. Prefer `existingSecret` in production so the PEM never passes through `values.yaml`, CI logs, or `helm get values`. |
 | app.privateKeyFile | object | `{"enabled":false,"mountPath":"/etc/repo-settings/secrets"}` | Mount the private key as a file and set `PRIVATE_KEY_PATH` instead of passing the PEM through `PRIVATE_KEY`. A file mount keeps the key out of the pod's environment, where it is otherwise visible to anything that can read `/proc/1/environ` or a crash dump. The PEM still comes from the same Secret; only the delivery mechanism changes. |
 | app.privateKeyFile.enabled | bool | `false` | Project the PEM into the container as a file. |
 | app.privateKeyFile.mountPath | string | `"/etc/repo-settings/secrets"` | Directory the Secret is mounted at. The file within it is named after the Secret key holding the PEM (`existingSecretKeys.privateKey`). |
 | app.slug | string | `"repo-settings"` | The bot's @-name (`APP_SLUG`), used to recognise `@<slug> <verb>` PR comment commands. Must match the App's real slug or commands are ignored. |
-| app.webhookSecret | string | `""` | Webhook HMAC secret (`WEBHOOK_SECRET`). `/webhook` rejects every payload without a valid `X-Hub-Signature-256`. Required unless `config.allowUnauthenticated`. |
+| app.webhookSecret | string | `""` | Webhook HMAC secret (`WEBHOOK_SECRET`). `/webhook` rejects every payload without a valid `X-Hub-Signature-256`. Required, even with `config.allowUnauthenticated`: the service refuses to start without it. |
+| app.webhookSecretNext | string | `""` | A second webhook secret (`WEBHOOK_SECRET_NEXT`), accepted beside `webhookSecret` while the App's secret rotates, so no delivery is refused in between. Set it only for the rotation; the README gives the 3 steps. With `existingSecret`, set `existingSecretKeys.webhookSecretNext` instead. |
 | autoscaling.behavior | object | `{}` | HPA scaling behavior (autoscaling/v2 `behavior` block). Tune scale-up and scale-down stabilization windows / policies to add backpressure when a webhook flood would otherwise saturate the existing replicas. Empty by default; the example below is a conservative starting point. |
 | autoscaling.enabled | bool | `false` | Enable Horizontal Pod Autoscaler |
 | autoscaling.maxReplicas | int | `10` | Maximum number of replicas |
 | autoscaling.minReplicas | int | `2` | Minimum number of replicas |
 | autoscaling.targetCPUUtilizationPercentage | int | `80` | Target CPU utilization percentage |
 | commonLabels | object | `{}` | Labels to add to all deployed objects |
-| config.allowUnauthenticated | bool | `false` | Accept missing credentials (`ALLOW_UNAUTHENTICATED=1`). Unsigned webhooks are accepted, privileged API calls are accepted, and the GitHub client runs anonymously. This turns off the chart's render-time credential checks as well. Local development and CI smoke tests only — never in a deployed environment. |
+| config.allowUnauthenticated | bool | `false` | Accept missing credentials (`ALLOW_UNAUTHENTICATED=1`). Privileged API calls are accepted and the GitHub client runs anonymously; `/webhook` still verifies every delivery, so `app.webhookSecret` stays required. This turns off the chart's other render-time credential checks as well. Local development and CI smoke tests only, never in a deployed environment. |
 | config.defaultLanguage | string | `""` | Language of the bot (`DEFAULT_LANGUAGE`): `en` or `fr`, lowercase. Every PR comment and `/api/check` summary is written in it, and an `/api` error uses it when the request's `Accept-Language` picks no supported language. Commands such as `@<app.slug> apply` stay English in both. Empty leaves the variable unset, which the binary reads as `en`. Any other value is refused at render time, as the binary refuses it at startup. Read by repositories-settings 0.0.2 and later. |
 | config.extra | object | `{}` | Extra entries appended to the ConfigMap as environment variables. Use for configuration this chart does not model yet. Values are stringified. |
 | config.githubApiUrl | string | `"https://api.github.com"` | GitHub API base URL (`GITHUB_API_URL`). Override for GitHub Enterprise Server, e.g. `https://ghe.example.com/api/v3`. |
