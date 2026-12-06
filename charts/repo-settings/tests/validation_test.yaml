@@ -183,6 +183,28 @@ tests:
       - failedTemplate:
           errorMessage: 'config.logLevel must be one of debug, info, warn, error (got "verbose")'
 
+  - it: should reject a language the binary refuses at startup
+    set:
+      app.appId: "12345"
+      app.privateKey: k
+      app.webhookSecret: s
+      oidc.audience: aud
+      config.defaultLanguage: de
+    asserts:
+      - failedTemplate:
+          errorMessage: 'config.defaultLanguage must be "en" or "fr" (got "de")'
+
+  - it: should reject an uppercase language, which the binary compares as is
+    set:
+      app.appId: "12345"
+      app.privateKey: k
+      app.webhookSecret: s
+      oidc.audience: aud
+      config.defaultLanguage: FR
+    asserts:
+      - failedTemplate:
+          errorMessage: 'config.defaultLanguage must be "en" or "fr" (got "FR")'
+
   - it: should reject an over-qualified org admin repo
     set:
       app.appId: "12345"

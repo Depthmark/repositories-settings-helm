@@ -220,6 +220,14 @@ app:
 config:
   # -- Log level (`LOG_LEVEL`): debug, info, warn, or error.
   logLevel: info
+  # -- Language of the bot (`DEFAULT_LANGUAGE`): `en` or `fr`, lowercase. Every
+  # PR comment and `/api/check` summary is written in it, and an `/api` error
+  # uses it when the request's `Accept-Language` picks no supported language.
+  # Commands such as `@<app.slug> apply` stay English in both. Empty leaves the
+  # variable unset, which the binary reads as `en`. Any other value is refused
+  # at render time, as the binary refuses it at startup. Read by
+  # repositories-settings 0.0.2 and later.
+  defaultLanguage: ""
   # -- GitHub API base URL (`GITHUB_API_URL`). Override for GitHub Enterprise
   # Server, e.g. `https://ghe.example.com/api/v3`.
   githubApiUrl: https://api.github.com

@@ -83,6 +83,22 @@ webhooks:
 Do not add a workflow that calls `/api/check` on pull requests: the App already
 comments there, and both would post.
 
+## Bot language
+
+The App writes its pull request comments in English. Set
+`config.defaultLanguage=fr` to have it write them, and the `/api/check`
+summaries, in French:
+
+```bash
+--set config.defaultLanguage=fr
+```
+
+Commands stay English in both languages, and resource names, fields and values
+are never translated. An `/api` error answers in the language the request's
+`Accept-Language` picks, and in this one when it picks neither. The chart
+accepts only `en` and `fr`, in lowercase, because the service refuses anything
+else at startup. Requires repositories-settings 0.0.2.
+
 ## API authentication
 
 The privileged `/api` routes are for operators who script a run. They accept
@@ -163,6 +179,7 @@ typo and leave that lane enabled.
 | autoscaling.targetCPUUtilizationPercentage | int | `80` | Target CPU utilization percentage |
 | commonLabels | object | `{}` | Labels to add to all deployed objects |
 | config.allowUnauthenticated | bool | `false` | Accept missing credentials (`ALLOW_UNAUTHENTICATED=1`). Unsigned webhooks are accepted, privileged API calls are accepted, and the GitHub client runs anonymously. This turns off the chart's render-time credential checks as well. Local development and CI smoke tests only — never in a deployed environment. |
+| config.defaultLanguage | string | `""` | Language of the bot (`DEFAULT_LANGUAGE`): `en` or `fr`, lowercase. Every PR comment and `/api/check` summary is written in it, and an `/api` error uses it when the request's `Accept-Language` picks no supported language. Commands such as `@<app.slug> apply` stay English in both. Empty leaves the variable unset, which the binary reads as `en`. Any other value is refused at render time, as the binary refuses it at startup. Read by repositories-settings 0.0.2 and later. |
 | config.extra | object | `{}` | Extra entries appended to the ConfigMap as environment variables. Use for configuration this chart does not model yet. Values are stringified. |
 | config.githubApiUrl | string | `"https://api.github.com"` | GitHub API base URL (`GITHUB_API_URL`). Override for GitHub Enterprise Server, e.g. `https://ghe.example.com/api/v3`. |
 | config.logLevel | string | `"info"` | Log level (`LOG_LEVEL`): debug, info, warn, or error. |
