@@ -134,6 +134,28 @@ environment — where it is otherwise readable by anything that can reach
 --set app.privateKeyFile.enabled=true
 ```
 
+## Rotate the webhook secret
+
+`/webhook` refuses any delivery whose signature does not match, so changing
+the secret on GitHub first would refuse every delivery until the pods catch
+up. Accept both secrets for the change instead:
+
+1. Set `app.webhookSecretNext` to the new secret and upgrade the release. The
+   pods now accept deliveries signed with either secret.
+2. Change the App's webhook secret on GitHub to the new one.
+3. Move the new secret into `app.webhookSecret`, clear `app.webhookSecretNext`,
+   and upgrade again.
+
+With `app.existingSecret`, add the new secret to that Secret and name its key
+in `app.existingSecretKeys.webhookSecretNext` for step 1; in step 3, write it
+under the `WEBHOOK_SECRET` key and clear `existingSecretKeys.webhookSecretNext`.
+A changed Secret value does not restart the pods on its own, so run
+`kubectl rollout restart deployment/<release>-repo-settings` after editing an
+existing Secret.
+
+`app.webhookSecret` is required in every configuration, `config.allowUnauthenticated`
+included: the service refuses to start without it.
+
 ## Org defaults and policy
 
 Set `config.orgAdminRepo` to layer organization-wide defaults under every

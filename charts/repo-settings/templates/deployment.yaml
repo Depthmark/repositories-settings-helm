@@ -75,6 +75,13 @@ spec:
                   name: {{ include "repo-settings.secretName" . }}
                   key: {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "webhookSecret") }}
             {{- end }}
+            {{- if include "repo-settings.hasSecret" (dict "ctx" $ "key" "webhookSecretNext") }}
+            - name: WEBHOOK_SECRET_NEXT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "repo-settings.secretName" . }}
+                  key: {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "webhookSecretNext") }}
+            {{- end }}
             {{- /* PRIVATE_KEY wins over PRIVATE_KEY_PATH in the binary, so
             the file mount only takes effect if the variable is left unset. */}}
             {{- if and (not .Values.app.privateKeyFile.enabled) (include "repo-settings.hasSecret" (dict "ctx" $ "key" "privateKey")) }}

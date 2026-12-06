@@ -107,7 +107,7 @@ Usage: include "repo-settings.secretKey" (dict "ctx" $ "key" "privateKey")
 */}}
 {{- define "repo-settings.secretKey" -}}
 {{- $keys := .ctx.Values.app.existingSecretKeys | default dict -}}
-{{- $default := dict "appId" "APP_ID" "webhookSecret" "WEBHOOK_SECRET" "privateKey" "PRIVATE_KEY" "apiToken" "API_TOKEN" "metricsToken" "METRICS_AUTH_TOKEN" -}}
+{{- $default := dict "appId" "APP_ID" "webhookSecret" "WEBHOOK_SECRET" "webhookSecretNext" "WEBHOOK_SECRET_NEXT" "privateKey" "PRIVATE_KEY" "apiToken" "API_TOKEN" "metricsToken" "METRICS_AUTH_TOKEN" -}}
 {{- get $keys .key | default (get $default .key) -}}
 {{- end }}
 
@@ -132,7 +132,7 @@ Returns a non-empty string when present.
 {{- define "repo-settings.hasSecret" -}}
 {{- $app := .ctx.Values.app -}}
 {{- if $app.existingSecret -}}
-{{- $optIn := list "metricsToken" -}}
+{{- $optIn := list "metricsToken" "webhookSecretNext" -}}
 {{- $named := get ($app.existingSecretKeys | default dict) .key -}}
 {{- if and (not (has .key ($app.existingSecretOptionalKeys | default list))) (or (not (has .key $optIn)) $named) -}}
 true
@@ -214,7 +214,7 @@ high-blast-radius lane enabled, which is the direction that hurts. */}}
 {{- end -}}
 
 {{/* Secret key overrides must name keys the chart knows how to wire. */}}
-{{- $logical := list "appId" "webhookSecret" "privateKey" "apiToken" "metricsToken" -}}
+{{- $logical := list "appId" "webhookSecret" "privateKey" "apiToken" "metricsToken" "webhookSecretNext" -}}
 {{- range $k, $v := ($app.existingSecretKeys | default dict) -}}
 {{- if not (has $k $logical) -}}
 {{- fail (printf "app.existingSecretKeys.%s is not a credential this chart wires. Valid entries: %s" $k (join ", " $logical)) -}}
@@ -265,12 +265,16 @@ opted out via ALLOW_UNAUTHENTICATED. */}}
 {{- if not (include "repo-settings.hasSecret" (dict "ctx" . "key" "privateKey")) -}}
 {{- fail "a GitHub App private key is required: set app.privateKey, or app.existingSecret holding the PRIVATE_KEY key (config.allowUnauthenticated opts out for dev)" -}}
 {{- end -}}
-{{- if not (include "repo-settings.hasSecret" (dict "ctx" . "key" "webhookSecret")) -}}
-{{- fail "a webhook secret is required or /webhook accepts unsigned payloads: set app.webhookSecret, or app.existingSecret holding the WEBHOOK_SECRET key (config.allowUnauthenticated opts out for dev)" -}}
-{{- end -}}
 {{- if not (or $oidc.audience (include "repo-settings.hasSecret" (dict "ctx" . "key" "apiToken"))) -}}
 {{- fail "a privileged API credential is required: set oidc.audience for repository-scoped workflow tokens (recommended), or app.apiToken for a static secret (config.allowUnauthenticated opts out for dev)" -}}
 {{- end -}}
+{{- end -}}
+
+{{/* The webhook secret has no opt-out: the binary refuses to start without
+WEBHOOK_SECRET even under ALLOW_UNAUTHENTICATED, because /webhook verifies
+every delivery (buildWebhookVerifier in cmd/repo-settings/main.go). */}}
+{{- if not (include "repo-settings.hasSecret" (dict "ctx" . "key" "webhookSecret")) -}}
+{{- fail "a webhook secret is required, even with config.allowUnauthenticated, or the service refuses to start: set app.webhookSecret, or app.existingSecret holding the WEBHOOK_SECRET key" -}}
 {{- end -}}
 
 {{/* A Gateway API rule with no matches matches every path, which would
