@@ -41,7 +41,7 @@ To check the status:
 Endpoints on port {{ .Values.service.targetPort }}:
   POST /webhook        GitHub event intake (HMAC-signed)
   POST /api/reconcile  Manual reconcile
-  POST /api/check      Workflow dry-run
+  POST /api/check      Dry-run a commit, such as a pull request head
   POST /api/validate   YAML validation (unauthenticated by design)
   GET  /healthz        Liveness
   GET  /readyz         Readiness

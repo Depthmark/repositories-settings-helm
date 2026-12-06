@@ -89,8 +89,10 @@ ingress:
   # unauthenticated and carries reconcile counts, policy-violation counts and
   # GitHub rate-limit state; `/healthz` and `/readyz` are unauthenticated too.
   # Widening a path to `/` puts all of them on the public hostname. Add
-  # `/api/` here only if workflows outside the cluster call `/api/check` or
-  # `/api/reconcile`, and set `oidc.audience` before you do — `/api/validate`
+  # `/api/` here only if operator scripts outside the cluster call
+  # `/api/reconcile` or `/api/check` — managed repositories need no workflow,
+  # since the App dry-runs pull requests from its webhooks — and set
+  # `oidc.audience` before you do. `/api/validate`
   # is unauthenticated by design, and the other two are only as strong as the
   # credential you configure.
   hosts:
@@ -239,10 +241,10 @@ config:
   extra: {}
     # SOME_FUTURE_FLAG: "1"
 
-# OIDC verification for the privileged `/api` routes. Workflows authenticate
-# with the short-lived token GitHub mints for them, whose signed claims name
-# the repository the workflow runs in — so the service will only act on that
-# repository. This is strictly stronger than `app.apiToken`, which proves only
+# OIDC verification for the privileged `/api` routes, which operators call to
+# script a run. A GitHub Actions job authenticates with the short-lived token
+# GitHub mints for it, whose signed claims name the repository the job runs
+# in — so the service will only act on that repository. This is strictly stronger than `app.apiToken`, which proves only
 # that its holder has the token and lets every repository sharing it reconcile
 # every other one.
 oidc:

@@ -3,7 +3,7 @@ name: repo-settings
 description: Declarative GitHub repository configuration-as-code — reconciles repository settings from YAML in each repository
 type: application
 version: 0.1.0
-appVersion: "0.1.1"
+appVersion: "0.0.1"
 keywords:
   - github
   - github-app

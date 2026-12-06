@@ -22,9 +22,12 @@ permissions: {}
 
 jobs:
   ci:
-    uses: Depthmark/reusable-workflows/.github/workflows/ci-helm.yml@b75184a59af82875f02abd547e57645ffcdcd91a # v1.0.1
+    uses: Depthmark/reusable-workflows/.github/workflows/ci-helm.yml@61f1732e8db412727a89f351d2da8be03301ef13 # v1.4.0
     with:
       chart-dir: "charts/repo-settings"
+      # The chart refuses to render without credentials, so the default
+      # render uses the minimal CI values instead of the bare chart.
+      render-values-file: "charts/repo-settings/ci/default-values.yaml"
       # Skip helm-docs on release-please PRs — release-please bumps
       # Chart.yaml version but not the generated README. The pre-commit
       # hook keeps it in sync for regular commits.

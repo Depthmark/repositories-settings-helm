@@ -1,10 +1,10 @@
 # repo-settings
 
-![Version: 0.1.0](https://img.shields.io/badge/Version-0.1.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.1.1](https://img.shields.io/badge/AppVersion-0.1.1-informational?style=flat-square)
+![Version: 0.1.0](https://img.shields.io/badge/Version-0.1.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.0.1](https://img.shields.io/badge/AppVersion-0.0.1-informational?style=flat-square)
 
 A Kubernetes Helm chart for deploying [repo-settings](https://github.com/Depthmark/repositories-settings) — a GitHub App for declarative repository configuration-as-code.
 
-The app exposes a webhook endpoint that GitHub calls when configured repositories change. It then reconciles repository settings (branch protection, labels, collaborators, etc.) from a YAML manifest stored in the repository, providing GitOps-style compliance for GitHub repositories.
+The app exposes a webhook endpoint that GitHub calls when configured repositories change. It then reconciles repository settings (branch protection, rulesets, teams, collaborators, etc.) from `.github/settings/*.yml` in each repository, providing GitOps-style compliance for GitHub repositories.
 
 **Homepage:** <https://github.com/Depthmark/repositories-settings-helm>
 
@@ -19,7 +19,7 @@ The app exposes a webhook endpoint that GitHub calls when configured repositorie
 - Helm 3.0+
 - A [GitHub App](https://docs.github.com/en/apps) registered with the required permissions
 - The GitHub App ID, webhook secret, and private key
-- A credential for the privileged `/api` routes: an OIDC audience (recommended) or a static API token
+- A credential for the privileged `/api` routes: an OIDC audience (recommended) or a static API token. The service refuses to start without one, even when nothing calls the API
 
 ## Installation
 
@@ -66,17 +66,34 @@ helm install repo-settings charts/repo-settings \
 > the pod with `CreateContainerConfigError` rather than leaving the variable unset.
 > `API_TOKEN` is already treated as optional by default.
 
+## Use it in a repository
+
+A managed repository needs no workflow. The GitHub App does the work from its
+webhooks:
+
+1. Point the App's webhook URL at this release's `/webhook` path, and install
+   the App on the repository or on every repository of the organization.
+2. Open a pull request that adds or edits `.github/settings/*.yml`. The App
+   dry-runs the pull request head and posts the planned changes, or the
+   validation errors, as a sticky comment.
+3. Merge it. The push to the default branch applies the configuration. Comment
+   `@<app.slug> recheck` to refresh the diff, or `@<app.slug> apply` to
+   re-apply without a new commit.
+
+Do not add a workflow that calls `/api/check` on pull requests: the App already
+comments there, and both would post.
+
 ## API authentication
 
-The privileged `/api` routes accept two credentials, and the chart refuses to
-render without at least one (set `config.allowUnauthenticated=true` to opt out
-for local development).
+The privileged `/api` routes are for operators who script a run. They accept
+two credentials, and the chart refuses to render without at least one (set
+`config.allowUnauthenticated=true` to opt out for local development).
 
-**OIDC — recommended.** Set `oidc.audience` and have workflows call with the
-identity token GitHub mints for them. The token's signed claims name the
-repository the workflow runs in, and the service will only act on that
-repository; a request for any other returns `403`. Set the same audience in the
-workflow requesting the token.
+**OIDC — recommended.** Set `oidc.audience` and have the GitHub Actions job that
+calls the API send the identity token GitHub mints for it. The token's signed
+claims name the repository the job runs in, and the service will only act on
+that repository; a request for any other returns `403`. Request the token for
+the same audience in that job.
 
 ```bash
 --set oidc.audience="repo-settings" \
@@ -168,7 +185,7 @@ typo and leave that lane enabled.
 | ingress.annotations | object | `{}` | Ingress annotations |
 | ingress.className | string | `""` | Ingress class name |
 | ingress.enabled | bool | `false` | Enable Ingress |
-| ingress.hosts | list | `[{"host":"repo-settings.example.com","paths":[{"path":"/webhook","pathType":"Prefix"}]}]` | Ingress host rules. The default publishes only what has to be reachable from outside the cluster: `/webhook`, which GitHub calls. `/metrics` is unauthenticated and carries reconcile counts, policy-violation counts and GitHub rate-limit state; `/healthz` and `/readyz` are unauthenticated too. Widening a path to `/` puts all of them on the public hostname. Add `/api/` here only if workflows outside the cluster call `/api/check` or `/api/reconcile`, and set `oidc.audience` before you do — `/api/validate` is unauthenticated by design, and the other two are only as strong as the credential you configure. |
+| ingress.hosts | list | `[{"host":"repo-settings.example.com","paths":[{"path":"/webhook","pathType":"Prefix"}]}]` | Ingress host rules. The default publishes only what has to be reachable from outside the cluster: `/webhook`, which GitHub calls. `/metrics` is unauthenticated and carries reconcile counts, policy-violation counts and GitHub rate-limit state; `/healthz` and `/readyz` are unauthenticated too. Widening a path to `/` puts all of them on the public hostname. Add `/api/` here only if operator scripts outside the cluster call `/api/reconcile` or `/api/check` — managed repositories need no workflow, since the App dry-runs pull requests from its webhooks — and set `oidc.audience` before you do. `/api/validate` is unauthenticated by design, and the other two are only as strong as the credential you configure. |
 | ingress.tls | list | `[]` | TLS configuration |
 | nameOverride | string | `""` | Override the chart name |
 | networkPolicy.allowKubeDns | bool | `true` | Allow egress to kube-dns (UDP/TCP 53). Applies to whichever policy kinds are enabled. Required for any FQDN/external lookup to resolve. |
@@ -260,8 +277,8 @@ Both default to publishing `/webhook` and nothing else. `/metrics` is
 unauthenticated and carries reconcile counts, policy-violation counts and
 GitHub rate-limit state; `/healthz` and `/readyz` are unauthenticated too.
 Widening a path to `/` puts all of them on the public hostname. Add `/api/`
-only if workflows outside the cluster call `/api/check` or `/api/reconcile`,
-and configure `oidc.audience` before you do.
+only if operator scripts outside the cluster call `/api/reconcile` or
+`/api/check`, and configure `oidc.audience` before you do.
 
 ### Ingress (Traditional)
 
