@@ -221,3 +221,78 @@ tests:
       - equal:
           path: spec.podMetricsEndpoints[0].path
           value: /custom-metrics
+
+  # =========================================================================
+  # /metrics bearer token
+  # =========================================================================
+  - it: should send no bearer token from the ServiceMonitor while /metrics is open
+    template: servicemonitor.yaml
+    set:
+      serviceMonitor.enabled: true
+    asserts:
+      - notExists:
+          path: spec.endpoints[0].bearerTokenSecret
+
+  - it: should send the release's metrics token from the ServiceMonitor
+    template: servicemonitor.yaml
+    set:
+      serviceMonitor.enabled: true
+      app.metricsToken: metrics-token
+    asserts:
+      - equal:
+          path: spec.endpoints[0].bearerTokenSecret
+          value:
+            name: test-repo-settings
+            key: METRICS_AUTH_TOKEN
+
+  - it: should prefer an explicit ServiceMonitor bearerTokenSecret
+    template: servicemonitor.yaml
+    set:
+      serviceMonitor.enabled: true
+      serviceMonitor.namespace: monitoring
+      serviceMonitor.bearerTokenSecret:
+        name: repo-settings-metrics-token
+        key: token
+      app.metricsToken: metrics-token
+    asserts:
+      - equal:
+          path: spec.endpoints[0].bearerTokenSecret
+          value:
+            name: repo-settings-metrics-token
+            key: token
+
+  - it: should send no bearer token from the PodMonitor with an existing Secret whose key is not named
+    template: podmonitor.yaml
+    set:
+      podMonitor.enabled: true
+      app.existingSecret: my-creds
+    asserts:
+      - notExists:
+          path: spec.podMetricsEndpoints[0].bearerTokenSecret
+
+  - it: should send the existing Secret's metrics token from the PodMonitor once its key is named
+    template: podmonitor.yaml
+    set:
+      podMonitor.enabled: true
+      app.existingSecret: my-creds
+      app.existingSecretKeys.metricsToken: metrics-auth-token
+    asserts:
+      - equal:
+          path: spec.podMetricsEndpoints[0].bearerTokenSecret
+          value:
+            name: my-creds
+            key: metrics-auth-token
+
+  - it: should prefer an explicit PodMonitor bearerTokenSecret
+    template: podmonitor.yaml
+    set:
+      podMonitor.enabled: true
+      podMonitor.bearerTokenSecret:
+        name: repo-settings-metrics-token
+        key: token
+    asserts:
+      - equal:
+          path: spec.podMetricsEndpoints[0].bearerTokenSecret
+          value:
+            name: repo-settings-metrics-token
+            key: token

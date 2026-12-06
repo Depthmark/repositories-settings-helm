@@ -157,7 +157,7 @@ tests:
       app.existingSecretKeys.nonsense: X
     asserts:
       - failedTemplate:
-          errorMessage: "app.existingSecretKeys.nonsense is not a credential this chart wires. Valid entries: appId, webhookSecret, privateKey, apiToken"
+          errorMessage: "app.existingSecretKeys.nonsense is not a credential this chart wires. Valid entries: appId, webhookSecret, privateKey, apiToken, metricsToken"
 
   - it: should reject an unknown existingSecretOptionalKeys entry
     set:
@@ -167,7 +167,7 @@ tests:
         - nonsense
     asserts:
       - failedTemplate:
-          errorMessage: 'app.existingSecretOptionalKeys contains "nonsense", which is not a credential this chart wires. Valid entries: appId, webhookSecret, privateKey, apiToken'
+          errorMessage: 'app.existingSecretOptionalKeys contains "nonsense", which is not a credential this chart wires. Valid entries: appId, webhookSecret, privateKey, apiToken, metricsToken'
 
   # -------------------------------------------------------------------------
   # Other operator mistakes

@@ -102,6 +102,7 @@ app:
   webhookSecret: "test-secret"
   privateKey: "test-key"
   apiToken: "test-api-token"
+  metricsToken: "test-metrics-token"
   slug: repo-settings
   disabledResources:
     - pages

@@ -156,11 +156,13 @@ GitHub must reach the webhook endpoint over the public internet. Expose the
 service via Ingress or HTTPRoute.
 
 Both default to publishing `/webhook` and nothing else. `/metrics` is
-unauthenticated and carries reconcile counts, policy-violation counts and
-GitHub rate-limit state; `/healthz` and `/readyz` are unauthenticated too.
-Widening a path to `/` puts all of them on the public hostname. Add `/api/`
-only if operator scripts outside the cluster call `/api/reconcile` or
-`/api/check`, and configure `oidc.audience` before you do.
+unauthenticated unless `app.metricsToken` is set (see
+[Metrics authentication](#metrics-authentication)), and carries reconcile
+counts, policy-violation counts and GitHub rate-limit state; `/healthz` and
+`/readyz` are always unauthenticated. Widening a path to `/` puts all of them
+on the public hostname. Add `/api/` only if operator scripts outside the
+cluster call `/api/reconcile` or `/api/check`, and configure `oidc.audience`
+before you do.
 
 ### Ingress (Traditional)
 
@@ -198,6 +200,29 @@ Three probes work together:
 or policy availability, so a pod holding a revoked App credential still reports
 ready and fails at reconcile time instead.
 
+## Metrics authentication
+
+`/metrics` listens on the same port as `/webhook`, so any pod that reaches the
+Service can scrape it. Set `app.metricsToken` and the service answers `401`
+to every scrape that does not send it as a Bearer token:
+
+```bash
+--set app.metricsToken="$(openssl rand -hex 32)"
+```
+
+The chart writes the token to its Secret as `METRICS_AUTH_TOKEN`, and the
+ServiceMonitor, the PodMonitor and the metrics `helm test` send it on their
+own. With `app.existingSecret`, add the token to that Secret and name its key
+in `app.existingSecretKeys.metricsToken`; until that key is named, the chart
+reads no token from it, so a Secret made before 0.0.2 keeps working.
+
+The Prometheus Operator reads `bearerTokenSecret` from the monitor's own
+namespace. When `serviceMonitor.namespace` or `podMonitor.namespace` is set,
+copy the Secret there and point `serviceMonitor.bearerTokenSecret` or
+`podMonitor.bearerTokenSecret` at the copy. Without a token, `/metrics` stays
+open and the service logs a warning at start. Requires
+repositories-settings 0.0.2.
+
 ## Testing
 
 After deploying, run the built-in Helm tests:
@@ -206,7 +231,8 @@ After deploying, run the built-in Helm tests:
 helm test repo-settings
 ```
 
-The tests validate `/healthz`, `/readyz`, and (when monitoring is enabled) `/metrics`.
+The tests validate `/healthz`, `/readyz`, and (when monitoring is enabled)
+`/metrics`, sending the metrics token when one is set.
 
 ## Upgrade
 
@@ -251,5 +277,7 @@ The chart enforces security best practices:
   letting the service degrade to an anonymous GitHub client — an anonymous read of
   a private repository returns 404, which the loader treats as "unmanaged", so every
   PR check would pass with 0 diffs whether or not the settings actually match
-- Ingress and HTTPRoute publish only `/webhook` by default, keeping the
-  unauthenticated `/metrics` endpoint off the public hostname
+- Ingress and HTTPRoute publish only `/webhook` by default, keeping `/metrics`
+  off the public hostname
+- Optional bearer token on `/metrics` (`app.metricsToken`), which the
+  ServiceMonitor and PodMonitor send

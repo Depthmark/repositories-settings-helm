@@ -91,6 +91,13 @@ spec:
                   name: {{ include "repo-settings.secretName" . }}
                   key: {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "apiToken") }}
             {{- end }}
+            {{- if include "repo-settings.hasSecret" (dict "ctx" $ "key" "metricsToken") }}
+            - name: METRICS_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "repo-settings.secretName" . }}
+                  key: {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "metricsToken") }}
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

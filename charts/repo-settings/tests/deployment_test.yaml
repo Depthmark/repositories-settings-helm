@@ -155,6 +155,75 @@ tests:
                 name: my-creds
                 key: APP_ID
 
+  # -------------------------------------------------------------------------
+  # /metrics bearer token. An existing Secret is read for it only once
+  # existingSecretKeys.metricsToken names the key, so a Secret made before
+  # the token existed never gets a secretKeyRef to a key it lacks.
+  # -------------------------------------------------------------------------
+  - it: should not set METRICS_AUTH_TOKEN without a metrics token
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: METRICS_AUTH_TOKEN
+          any: true
+
+  - it: should source METRICS_AUTH_TOKEN from the generated Secret
+    template: deployment.yaml
+    set:
+      app.metricsToken: metrics-token
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: METRICS_AUTH_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: test-repo-settings
+                key: METRICS_AUTH_TOKEN
+
+  - it: should read no metrics token from an existing Secret by default
+    template: deployment.yaml
+    set:
+      app.existingSecret: my-creds
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: METRICS_AUTH_TOKEN
+          any: true
+
+  - it: should read the metrics token from an existing Secret once its key is named
+    template: deployment.yaml
+    set:
+      app.existingSecret: my-creds
+      app.existingSecretKeys.metricsToken: metrics-auth-token
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: METRICS_AUTH_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: my-creds
+                key: metrics-auth-token
+
+  - it: should honour metricsToken in existingSecretOptionalKeys over a named key
+    template: deployment.yaml
+    set:
+      app.existingSecret: my-creds
+      app.existingSecretKeys.metricsToken: metrics-auth-token
+      app.existingSecretOptionalKeys:
+        - apiToken
+        - metricsToken
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: METRICS_AUTH_TOKEN
+          any: true
+
   - it: should render extra env vars
     template: deployment.yaml
     set:

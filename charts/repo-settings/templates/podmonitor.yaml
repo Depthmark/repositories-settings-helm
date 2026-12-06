@@ -27,6 +27,9 @@ spec:
   podMetricsEndpoints:
     - port: http
       path: {{ .Values.podMonitor.path }}
+      {{- with include "repo-settings.metricsBearerTokenSecret" (dict "ctx" $ "override" .Values.podMonitor.bearerTokenSecret) }}
+      {{- . | nindent 6 }}
+      {{- end }}
       interval: {{ .Values.podMonitor.interval }}
       scrapeTimeout: {{ .Values.podMonitor.scrapeTimeout }}
       honorLabels: {{ .Values.podMonitor.honorLabels }}

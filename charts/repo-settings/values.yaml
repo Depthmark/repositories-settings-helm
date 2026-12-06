@@ -86,8 +86,9 @@ ingress:
     # cert-manager.io/cluster-issuer: "letsencrypt-prod"
   # -- Ingress host rules. The default publishes only what has to be reachable
   # from outside the cluster: `/webhook`, which GitHub calls. `/metrics` is
-  # unauthenticated and carries reconcile counts, policy-violation counts and
-  # GitHub rate-limit state; `/healthz` and `/readyz` are unauthenticated too.
+  # unauthenticated unless `app.metricsToken` is set, and carries reconcile
+  # counts, policy-violation counts and GitHub rate-limit state; `/healthz`
+  # and `/readyz` are always unauthenticated.
   # Widening a path to `/` puts all of them on the public hostname. Add
   # `/api/` here only if operator scripts outside the cluster call
   # `/api/reconcile` or `/api/check` — managed repositories need no workflow,
@@ -155,6 +156,15 @@ app:
   # the repository whose workflow minted the token. Set one or the other (or
   # both) unless `config.allowUnauthenticated`.
   apiToken: ""
+  # -- Bearer token `GET /metrics` requires (`METRICS_AUTH_TOKEN`). Empty
+  # leaves `/metrics` open, and the service logs a warning at start. The
+  # endpoint shares the port `/webhook` listens on and carries reconcile,
+  # policy-violation and drift counts, so set it whenever something other than
+  # Prometheus can reach the pods. The ServiceMonitor, the PodMonitor and the
+  # metrics `helm test` send it on their own. Read by repositories-settings
+  # 0.0.2 and later. With `existingSecret`, set
+  # `existingSecretKeys.metricsToken` instead.
+  metricsToken: ""
   # -- The bot's @-name (`APP_SLUG`), used to recognise `@<slug> <verb>` PR
   # comment commands. Must match the App's real slug or commands are ignored.
   slug: repo-settings
@@ -187,12 +197,21 @@ app:
     privateKey: PRIVATE_KEY
     # -- Key holding the static API bearer token
     apiToken: API_TOKEN
+    # -- Key holding the `/metrics` bearer token. Empty by default, which
+    # means `existingSecret` carries none: the token is read from that Secret,
+    # and the monitors and the metrics `helm test` send it, only once this
+    # names its key, such as `METRICS_AUTH_TOKEN`. A Secret made before the
+    # token existed keeps working on upgrade. Ignored for the chart-rendered
+    # Secret, which writes it as `METRICS_AUTH_TOKEN`.
+    metricsToken: ""
   # -- Keys the chart must NOT wire into the Deployment because the referenced
   # Secret does not contain them. A `secretKeyRef` to a missing key blocks pod
   # start with `CreateContainerConfigError`, so an existing Secret that carries
   # no `API_TOKEN` must say so here. Accepted entries: appId, webhookSecret,
-  # privateKey, apiToken. With an inline (chart-rendered) Secret this is
-  # inferred from which values are set and does not need to be listed.
+  # privateKey, apiToken, metricsToken (`metricsToken` is already off until
+  # `existingSecretKeys.metricsToken` names a key). With an inline
+  # (chart-rendered) Secret this is inferred from which values are set and
+  # does not need to be listed.
   existingSecretOptionalKeys:
     - apiToken
   # -- Operator-level deny-set: lanes whose key appears here are skipped
@@ -481,6 +500,15 @@ serviceMonitor:
   relabelings: []
   # -- Honor labels
   honorLabels: false
+  # -- Secret key selector (`name`, `key`) for the `/metrics` bearer token.
+  # Empty means automatic: the release's own Secret and token key whenever the
+  # pods require a token (`app.metricsToken`, or
+  # `app.existingSecretKeys.metricsToken`), and none otherwise. Set it when the
+  # monitor lives in another `namespace`: the Prometheus Operator reads the
+  # Secret from the monitor's namespace, so mirror it there and name it here.
+  bearerTokenSecret: {}
+    # name: repo-settings-metrics-token
+    # key: METRICS_AUTH_TOKEN
 
 # PodMonitor for Prometheus Operator (alternative to ServiceMonitor)
 podMonitor:
@@ -504,6 +532,12 @@ podMonitor:
   relabelings: []
   # -- Honor labels
   honorLabels: false
+  # -- Secret key selector (`name`, `key`) for the `/metrics` bearer token.
+  # Empty means automatic, as `serviceMonitor.bearerTokenSecret` describes;
+  # set it when the PodMonitor lives in another `namespace`.
+  bearerTokenSecret: {}
+    # name: repo-settings-metrics-token
+    # key: METRICS_AUTH_TOKEN
 
 # -- Additional pod annotations
 podAnnotations: {}

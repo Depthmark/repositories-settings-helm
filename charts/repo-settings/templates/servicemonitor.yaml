@@ -27,6 +27,9 @@ spec:
   endpoints:
     - port: http
       path: {{ .Values.serviceMonitor.path }}
+      {{- with include "repo-settings.metricsBearerTokenSecret" (dict "ctx" $ "override" .Values.serviceMonitor.bearerTokenSecret) }}
+      {{- . | nindent 6 }}
+      {{- end }}
       interval: {{ .Values.serviceMonitor.interval }}
       scrapeTimeout: {{ .Values.serviceMonitor.scrapeTimeout }}
       honorLabels: {{ .Values.serviceMonitor.honorLabels }}
