@@ -107,7 +107,7 @@ Usage: include "repo-settings.secretKey" (dict "ctx" $ "key" "privateKey")
 */}}
 {{- define "repo-settings.secretKey" -}}
 {{- $keys := .ctx.Values.app.existingSecretKeys | default dict -}}
-{{- $default := dict "appId" "APP_ID" "webhookSecret" "WEBHOOK_SECRET" "privateKey" "PRIVATE_KEY" "apiToken" "API_TOKEN" -}}
+{{- $default := dict "appId" "APP_ID" "webhookSecret" "WEBHOOK_SECRET" "privateKey" "PRIVATE_KEY" "apiToken" "API_TOKEN" "metricsToken" "METRICS_AUTH_TOKEN" -}}
 {{- get $keys .key | default (get $default .key) -}}
 {{- end }}
 
@@ -120,6 +120,10 @@ Getting this wrong in the other direction is what produces a pod stuck in
 CreateContainerConfigError: a secretKeyRef to a key the Secret does not carry
 blocks container creation outright rather than leaving the variable unset.
 
+Keys the service learned after Secrets were already in use are opt-in
+instead: they count as present only once `existingSecretKeys` names them, so
+upgrading the chart never points a pod at a key an older Secret lacks.
+
 With a chart-rendered Secret, presence follows from whether the value is set.
 
 Usage: include "repo-settings.hasSecret" (dict "ctx" $ "key" "apiToken")
@@ -128,7 +132,9 @@ Returns a non-empty string when present.
 {{- define "repo-settings.hasSecret" -}}
 {{- $app := .ctx.Values.app -}}
 {{- if $app.existingSecret -}}
-{{- if not (has .key ($app.existingSecretOptionalKeys | default list)) -}}
+{{- $optIn := list "metricsToken" -}}
+{{- $named := get ($app.existingSecretKeys | default dict) .key -}}
+{{- if and (not (has .key ($app.existingSecretOptionalKeys | default list))) (or (not (has .key $optIn)) $named) -}}
 true
 {{- end -}}
 {{- else -}}
@@ -146,6 +152,24 @@ what Kubernetes projects a secret volume item as by default.
 {{- define "repo-settings.privateKeyPath" -}}
 {{- $dir := .Values.app.privateKeyFile.mountPath | default "/etc/repo-settings/secrets" -}}
 {{- printf "%s/%s" (trimSuffix "/" $dir) (include "repo-settings.secretKey" (dict "ctx" . "key" "privateKey")) -}}
+{{- end }}
+
+{{/*
+The `bearerTokenSecret` of a ServiceMonitor endpoint or PodMonitor
+podMetricsEndpoint. An explicit selector wins, for a monitor in another
+namespace; otherwise the release's Secret and token key whenever the pods
+require a token, and nothing when /metrics is open.
+Usage: include "repo-settings.metricsBearerTokenSecret" (dict "ctx" $ "override" .Values.serviceMonitor.bearerTokenSecret)
+*/}}
+{{- define "repo-settings.metricsBearerTokenSecret" -}}
+{{- if .override -}}
+bearerTokenSecret:
+  {{- toYaml .override | nindent 2 }}
+{{- else if include "repo-settings.hasSecret" (dict "ctx" .ctx "key" "metricsToken") -}}
+bearerTokenSecret:
+  name: {{ include "repo-settings.secretName" .ctx }}
+  key: {{ include "repo-settings.secretKey" (dict "ctx" .ctx "key" "metricsToken") }}
+{{- end -}}
 {{- end }}
 
 {{/*
@@ -190,7 +214,7 @@ high-blast-radius lane enabled, which is the direction that hurts. */}}
 {{- end -}}
 
 {{/* Secret key overrides must name keys the chart knows how to wire. */}}
-{{- $logical := list "appId" "webhookSecret" "privateKey" "apiToken" -}}
+{{- $logical := list "appId" "webhookSecret" "privateKey" "apiToken" "metricsToken" -}}
 {{- range $k, $v := ($app.existingSecretKeys | default dict) -}}
 {{- if not (has $k $logical) -}}
 {{- fail (printf "app.existingSecretKeys.%s is not a credential this chart wires. Valid entries: %s" $k (join ", " $logical)) -}}

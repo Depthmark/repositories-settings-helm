@@ -160,12 +160,14 @@ typo and leave that lane enabled.
 | app.appId | string | `""` | GitHub App ID (`APP_ID`). Required unless `config.allowUnauthenticated`. |
 | app.disabledResources | list | `[]` | Operator-level deny-set: lanes whose key appears here are skipped during reconcile regardless of what the repo's YAML asks for. Use this to lock down high-blast-radius resources on a shared deployment (e.g. forbid every consuming repo from mutating Pages, Actions secrets, or deploy keys via repo-settings). Renders to the `DISABLED_RESOURCES` env var as a comma-separated list. Hyphens are normalized to underscores by the binary so `deploy-keys` and `deploy_keys` are equivalent. Accepted keys: repository, teams, rulesets, environments, webhooks, autolinks, actions, security, pages, secrets, variables, deploy_keys, custom_properties, collaborators, branches. Disabled sections still validate (`/api/validate` flags them as disabled but `valid: true`); they're surfaced in the dry-run PR comment under the Skipped section so users know why their config didn't apply. |
 | app.existingSecret | string | `""` | Reference an existing Kubernetes Secret instead of rendering one from the values above. Required when the PEM is managed by External Secrets Operator, Vault Secrets Operator, or Sealed Secrets. Key names are mapped by `existingSecretKeys`. |
-| app.existingSecretKeys | object | `{"apiToken":"API_TOKEN","appId":"APP_ID","privateKey":"PRIVATE_KEY","webhookSecret":"WEBHOOK_SECRET"}` | Secret keys the Deployment reads. Override when an existing Secret uses different key names; the chart never renames keys inside a Secret it does not own. `apiToken` is only read when `apiToken` or `oidc.audience` make it relevant — see `existingSecretOptionalKeys`. |
+| app.existingSecretKeys | object | `{"apiToken":"API_TOKEN","appId":"APP_ID","metricsToken":"","privateKey":"PRIVATE_KEY","webhookSecret":"WEBHOOK_SECRET"}` | Secret keys the Deployment reads. Override when an existing Secret uses different key names; the chart never renames keys inside a Secret it does not own. `apiToken` is only read when `apiToken` or `oidc.audience` make it relevant — see `existingSecretOptionalKeys`. |
 | app.existingSecretKeys.apiToken | string | `"API_TOKEN"` | Key holding the static API bearer token |
 | app.existingSecretKeys.appId | string | `"APP_ID"` | Key holding the GitHub App ID |
+| app.existingSecretKeys.metricsToken | string | `""` | Key holding the `/metrics` bearer token. Empty by default, which means `existingSecret` carries none: the token is read from that Secret, and the monitors and the metrics `helm test` send it, only once this names its key, such as `METRICS_AUTH_TOKEN`. A Secret made before the token existed keeps working on upgrade. Ignored for the chart-rendered Secret, which writes it as `METRICS_AUTH_TOKEN`. |
 | app.existingSecretKeys.privateKey | string | `"PRIVATE_KEY"` | Key holding the private key PEM |
 | app.existingSecretKeys.webhookSecret | string | `"WEBHOOK_SECRET"` | Key holding the webhook HMAC secret |
-| app.existingSecretOptionalKeys | list | `["apiToken"]` | Keys the chart must NOT wire into the Deployment because the referenced Secret does not contain them. A `secretKeyRef` to a missing key blocks pod start with `CreateContainerConfigError`, so an existing Secret that carries no `API_TOKEN` must say so here. Accepted entries: appId, webhookSecret, privateKey, apiToken. With an inline (chart-rendered) Secret this is inferred from which values are set and does not need to be listed. |
+| app.existingSecretOptionalKeys | list | `["apiToken"]` | Keys the chart must NOT wire into the Deployment because the referenced Secret does not contain them. A `secretKeyRef` to a missing key blocks pod start with `CreateContainerConfigError`, so an existing Secret that carries no `API_TOKEN` must say so here. Accepted entries: appId, webhookSecret, privateKey, apiToken, metricsToken (`metricsToken` is already off until `existingSecretKeys.metricsToken` names a key). With an inline (chart-rendered) Secret this is inferred from which values are set and does not need to be listed. |
+| app.metricsToken | string | `""` | Bearer token `GET /metrics` requires (`METRICS_AUTH_TOKEN`). Empty leaves `/metrics` open, and the service logs a warning at start. The endpoint shares the port `/webhook` listens on and carries reconcile, policy-violation and drift counts, so set it whenever something other than Prometheus can reach the pods. The ServiceMonitor, the PodMonitor and the metrics `helm test` send it on their own. Read by repositories-settings 0.0.2 and later. With `existingSecret`, set `existingSecretKeys.metricsToken` instead. |
 | app.privateKey | string | `""` | The App's private key PEM (`PRIVATE_KEY`). Required unless `config.allowUnauthenticated`. Prefer `existingSecret` in production so the PEM never passes through `values.yaml`, CI logs, or `helm get values`. |
 | app.privateKeyFile | object | `{"enabled":false,"mountPath":"/etc/repo-settings/secrets"}` | Mount the private key as a file and set `PRIVATE_KEY_PATH` instead of passing the PEM through `PRIVATE_KEY`. A file mount keeps the key out of the pod's environment, where it is otherwise visible to anything that can read `/proc/1/environ` or a crash dump. The PEM still comes from the same Secret; only the delivery mechanism changes. |
 | app.privateKeyFile.enabled | bool | `false` | Project the PEM into the container as a file. |
@@ -202,7 +204,7 @@ typo and leave that lane enabled.
 | ingress.annotations | object | `{}` | Ingress annotations |
 | ingress.className | string | `""` | Ingress class name |
 | ingress.enabled | bool | `false` | Enable Ingress |
-| ingress.hosts | list | `[{"host":"repo-settings.example.com","paths":[{"path":"/webhook","pathType":"Prefix"}]}]` | Ingress host rules. The default publishes only what has to be reachable from outside the cluster: `/webhook`, which GitHub calls. `/metrics` is unauthenticated and carries reconcile counts, policy-violation counts and GitHub rate-limit state; `/healthz` and `/readyz` are unauthenticated too. Widening a path to `/` puts all of them on the public hostname. Add `/api/` here only if operator scripts outside the cluster call `/api/reconcile` or `/api/check` — managed repositories need no workflow, since the App dry-runs pull requests from its webhooks — and set `oidc.audience` before you do. `/api/validate` is unauthenticated by design, and the other two are only as strong as the credential you configure. |
+| ingress.hosts | list | `[{"host":"repo-settings.example.com","paths":[{"path":"/webhook","pathType":"Prefix"}]}]` | Ingress host rules. The default publishes only what has to be reachable from outside the cluster: `/webhook`, which GitHub calls. `/metrics` is unauthenticated unless `app.metricsToken` is set, and carries reconcile counts, policy-violation counts and GitHub rate-limit state; `/healthz` and `/readyz` are always unauthenticated. Widening a path to `/` puts all of them on the public hostname. Add `/api/` here only if operator scripts outside the cluster call `/api/reconcile` or `/api/check` — managed repositories need no workflow, since the App dry-runs pull requests from its webhooks — and set `oidc.audience` before you do. `/api/validate` is unauthenticated by design, and the other two are only as strong as the credential you configure. |
 | ingress.tls | list | `[]` | TLS configuration |
 | nameOverride | string | `""` | Override the chart name |
 | networkPolicy.allowKubeDns | bool | `true` | Allow egress to kube-dns (UDP/TCP 53). Applies to whichever policy kinds are enabled. Required for any FQDN/external lookup to resolve. |
@@ -227,6 +229,7 @@ typo and leave that lane enabled.
 | podAnnotations | object | `{}` | Additional pod annotations |
 | podLabels | object | `{}` | Additional pod labels |
 | podMonitor.annotations | object | `{}` | Annotations for the PodMonitor |
+| podMonitor.bearerTokenSecret | object | `{}` | Secret key selector (`name`, `key`) for the `/metrics` bearer token. Empty means automatic, as `serviceMonitor.bearerTokenSecret` describes; set it when the PodMonitor lives in another `namespace`. |
 | podMonitor.enabled | bool | `false` | Whether to create a PodMonitor |
 | podMonitor.honorLabels | bool | `false` | Honor labels |
 | podMonitor.interval | string | `"30s"` | Scrape interval |
@@ -272,6 +275,7 @@ typo and leave that lane enabled.
 | serviceAccount.create | bool | `true` | Whether to create a service account |
 | serviceAccount.name | string | `""` | Name of the service account (defaults to fullname) |
 | serviceMonitor.annotations | object | `{}` | Annotations for the ServiceMonitor |
+| serviceMonitor.bearerTokenSecret | object | `{}` | Secret key selector (`name`, `key`) for the `/metrics` bearer token. Empty means automatic: the release's own Secret and token key whenever the pods require a token (`app.metricsToken`, or `app.existingSecretKeys.metricsToken`), and none otherwise. Set it when the monitor lives in another `namespace`: the Prometheus Operator reads the Secret from the monitor's namespace, so mirror it there and name it here. |
 | serviceMonitor.enabled | bool | `false` | Whether to create a ServiceMonitor |
 | serviceMonitor.honorLabels | bool | `false` | Honor labels |
 | serviceMonitor.interval | string | `"30s"` | Scrape interval |
@@ -291,11 +295,13 @@ GitHub must reach the webhook endpoint over the public internet. Expose the
 service via Ingress or HTTPRoute.
 
 Both default to publishing `/webhook` and nothing else. `/metrics` is
-unauthenticated and carries reconcile counts, policy-violation counts and
-GitHub rate-limit state; `/healthz` and `/readyz` are unauthenticated too.
-Widening a path to `/` puts all of them on the public hostname. Add `/api/`
-only if operator scripts outside the cluster call `/api/reconcile` or
-`/api/check`, and configure `oidc.audience` before you do.
+unauthenticated unless `app.metricsToken` is set (see
+[Metrics authentication](#metrics-authentication)), and carries reconcile
+counts, policy-violation counts and GitHub rate-limit state; `/healthz` and
+`/readyz` are always unauthenticated. Widening a path to `/` puts all of them
+on the public hostname. Add `/api/` only if operator scripts outside the
+cluster call `/api/reconcile` or `/api/check`, and configure `oidc.audience`
+before you do.
 
 ### Ingress (Traditional)
 
@@ -333,6 +339,29 @@ Three probes work together:
 or policy availability, so a pod holding a revoked App credential still reports
 ready and fails at reconcile time instead.
 
+## Metrics authentication
+
+`/metrics` listens on the same port as `/webhook`, so any pod that reaches the
+Service can scrape it. Set `app.metricsToken` and the service answers `401`
+to every scrape that does not send it as a Bearer token:
+
+```bash
+--set app.metricsToken="$(openssl rand -hex 32)"
+```
+
+The chart writes the token to its Secret as `METRICS_AUTH_TOKEN`, and the
+ServiceMonitor, the PodMonitor and the metrics `helm test` send it on their
+own. With `app.existingSecret`, add the token to that Secret and name its key
+in `app.existingSecretKeys.metricsToken`; until that key is named, the chart
+reads no token from it, so a Secret made before 0.0.2 keeps working.
+
+The Prometheus Operator reads `bearerTokenSecret` from the monitor's own
+namespace. When `serviceMonitor.namespace` or `podMonitor.namespace` is set,
+copy the Secret there and point `serviceMonitor.bearerTokenSecret` or
+`podMonitor.bearerTokenSecret` at the copy. Without a token, `/metrics` stays
+open and the service logs a warning at start. Requires
+repositories-settings 0.0.2.
+
 ## Testing
 
 After deploying, run the built-in Helm tests:
@@ -341,7 +370,8 @@ After deploying, run the built-in Helm tests:
 helm test repo-settings
 ```
 
-The tests validate `/healthz`, `/readyz`, and (when monitoring is enabled) `/metrics`.
+The tests validate `/healthz`, `/readyz`, and (when monitoring is enabled)
+`/metrics`, sending the metrics token when one is set.
 
 ## Upgrade
 
@@ -386,5 +416,7 @@ The chart enforces security best practices:
   letting the service degrade to an anonymous GitHub client — an anonymous read of
   a private repository returns 404, which the loader treats as "unmanaged", so every
   PR check would pass with 0 diffs whether or not the settings actually match
-- Ingress and HTTPRoute publish only `/webhook` by default, keeping the
-  unauthenticated `/metrics` endpoint off the public hostname
+- Ingress and HTTPRoute publish only `/webhook` by default, keeping `/metrics`
+  off the public hostname
+- Optional bearer token on `/metrics` (`app.metricsToken`), which the
+  ServiceMonitor and PodMonitor send

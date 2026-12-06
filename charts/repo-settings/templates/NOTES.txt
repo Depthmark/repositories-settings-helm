@@ -45,7 +45,7 @@ Endpoints on port {{ .Values.service.targetPort }}:
   POST /api/validate   YAML validation (unauthenticated by design)
   GET  /healthz        Liveness
   GET  /readyz         Readiness
-  GET  /metrics        Prometheus metrics (unauthenticated)
+  GET  /metrics        Prometheus metrics ({{ if include "repo-settings.hasSecret" (dict "ctx" $ "key" "metricsToken") }}Bearer token required{{ else }}unauthenticated: set app.metricsToken to require a token{{ end }})
 
 Point the GitHub App's webhook URL at {{ if .Values.ingress.enabled }}{{ range $i, $h := .Values.ingress.hosts }}{{ if $i }}, {{ end }}http{{ if $.Values.ingress.tls }}s{{ end }}://{{ $h.host }}/webhook{{ end }}{{ else if .Values.httproute.enabled }}{{ range $i, $h := .Values.httproute.hostnames }}{{ if $i }}, {{ end }}https://{{ $h }}/webhook{{ end }}{{ else }}this release's /webhook path (no Ingress or HTTPRoute is enabled, so it is currently reachable only from inside the cluster){{ end }}.
 
@@ -75,9 +75,15 @@ NOTE: /api authentication is using the static app.apiToken.
 {{- if eq .path "/" }}
 
 WARNING: ingress path "/" publishes every endpoint on {{ $.Values.ingress.hosts | first | dig "host" "" }}.
+{{- if include "repo-settings.hasSecret" (dict "ctx" $ "key" "metricsToken") }}
+  That includes /healthz and /readyz, which are unauthenticated, and
+  /metrics, which only app.metricsToken guards. Narrow the path to /webhook
+  unless you intend that.
+{{- else }}
   That includes /metrics, which is unauthenticated and carries reconcile
   counts, policy-violation counts and GitHub rate-limit state. Narrow the
-  path to /webhook unless you intend that.
+  path to /webhook, or set app.metricsToken, unless you intend that.
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -86,17 +92,28 @@ WARNING: ingress path "/" publishes every endpoint on {{ $.Values.ingress.hosts 
 {{- if .Values.app.existingSecret }}
 
 Credentials are read from the existing Secret {{ .Values.app.existingSecret | quote }}, keys:
-  {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "appId") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "webhookSecret") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "privateKey") }}{{ if include "repo-settings.hasSecret" (dict "ctx" $ "key" "apiToken") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "apiToken") }}{{ end }}
+  {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "appId") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "webhookSecret") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "privateKey") }}{{ if include "repo-settings.hasSecret" (dict "ctx" $ "key" "apiToken") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "apiToken") }}{{ end }}{{ if include "repo-settings.hasSecret" (dict "ctx" $ "key" "metricsToken") }}, {{ include "repo-settings.secretKey" (dict "ctx" $ "key" "metricsToken") }}{{ end }}
   Keys the Secret does not carry must be listed in app.existingSecretOptionalKeys,
   or the pod fails to start with CreateContainerConfigError.
 {{- end }}
 
+{{- $metricsToken := include "repo-settings.hasSecret" (dict "ctx" $ "key" "metricsToken") }}
 {{- if .Values.serviceMonitor.enabled }}
 
-Prometheus ServiceMonitor is enabled. Metrics will be scraped from {{ .Values.serviceMonitor.path }}.
+Prometheus ServiceMonitor is enabled. Metrics will be scraped from {{ .Values.serviceMonitor.path }}{{ if or .Values.serviceMonitor.bearerTokenSecret $metricsToken }}, with the bearer token{{ end }}.
+{{- if and $metricsToken .Values.serviceMonitor.namespace (ne .Values.serviceMonitor.namespace .Release.Namespace) (not .Values.serviceMonitor.bearerTokenSecret) }}
+  WARNING: the ServiceMonitor lives in {{ .Values.serviceMonitor.namespace | quote }}, and the Prometheus
+  Operator reads its token Secret from there. Copy {{ include "repo-settings.secretName" . | quote }} to that
+  namespace and set serviceMonitor.bearerTokenSecret, or every scrape gets 401.
+{{- end }}
 {{- end }}
 
 {{- if .Values.podMonitor.enabled }}
 
-Prometheus PodMonitor is enabled. Metrics will be scraped from {{ .Values.podMonitor.path }}.
+Prometheus PodMonitor is enabled. Metrics will be scraped from {{ .Values.podMonitor.path }}{{ if or .Values.podMonitor.bearerTokenSecret $metricsToken }}, with the bearer token{{ end }}.
+{{- if and $metricsToken .Values.podMonitor.namespace (ne .Values.podMonitor.namespace .Release.Namespace) (not .Values.podMonitor.bearerTokenSecret) }}
+  WARNING: the PodMonitor lives in {{ .Values.podMonitor.namespace | quote }}, and the Prometheus
+  Operator reads its token Secret from there. Copy {{ include "repo-settings.secretName" . | quote }} to that
+  namespace and set podMonitor.bearerTokenSecret, or every scrape gets 401.
+{{- end }}
 {{- end }}
