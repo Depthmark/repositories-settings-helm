@@ -169,6 +169,15 @@ and fail the install instead.
 {{- fail (printf "config.logLevel must be one of debug, info, warn, error (got %q)" $cfg.logLevel) -}}
 {{- end -}}
 
+{{/* DEFAULT_LANGUAGE is "en" or "fr", compared as is: the binary exits 1 on
+anything else, "FR" included (ParseLanguage in internal/catalog). Empty
+leaves the variable unset. */}}
+{{- with $cfg.defaultLanguage -}}
+{{- if not (has (. | toString) (list "en" "fr")) -}}
+{{- fail (printf "config.defaultLanguage must be \"en\" or \"fr\" (got %q)" (. | toString)) -}}
+{{- end -}}
+{{- end -}}
+
 {{/* Unknown resource keys are ignored by the binary with a warning. Failing
 here instead is deliberate: a typo in a deny-set silently leaves a
 high-blast-radius lane enabled, which is the direction that hurts. */}}

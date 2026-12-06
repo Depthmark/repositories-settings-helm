@@ -109,6 +109,7 @@ app:
 
 config:
   logLevel: debug
+  defaultLanguage: fr
   githubApiUrl: "https://ghe.example.com/api/v3"
   orgAdminRepo: "acme/.github-admin"
   extra:

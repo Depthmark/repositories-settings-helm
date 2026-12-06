@@ -13,6 +13,9 @@ data:
   LOG_LEVEL: {{ .Values.config.logLevel | toString | lower | quote }}
   GITHUB_API_URL: {{ .Values.config.githubApiUrl | quote }}
   APP_SLUG: {{ .Values.app.slug | quote }}
+  {{- with .Values.config.defaultLanguage }}
+  DEFAULT_LANGUAGE: {{ . | toString | quote }}
+  {{- end }}
   {{- with .Values.config.orgAdminRepo }}
   ORG_ADMIN_REPO: {{ . | quote }}
   {{- end }}

@@ -81,10 +81,28 @@ tests:
           path: data.OIDC_TRUSTED_JWKS_HOSTS
       - isNull:
           path: data.OIDC_REQUIRE_IMMUTABLE_SUBJECT
+      - isNull:
+          path: data.DEFAULT_LANGUAGE
 
   # -------------------------------------------------------------------------
   # Optional configuration
   # -------------------------------------------------------------------------
+  - it: should set the bot's default language
+    set:
+      config.defaultLanguage: fr
+    asserts:
+      - equal:
+          path: data.DEFAULT_LANGUAGE
+          value: fr
+
+  - it: should pass an explicit English default through
+    set:
+      config.defaultLanguage: en
+    asserts:
+      - equal:
+          path: data.DEFAULT_LANGUAGE
+          value: en
+
   - it: should set overrides when provided
     set:
       config.githubApiUrl: https://ghe.example.com/api/v3
