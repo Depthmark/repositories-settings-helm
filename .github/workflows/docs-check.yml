@@ -1,0 +1,63 @@
+name: Docs Check
+
+# The pages under docs/content are mounted into the repositories-settings site,
+# which builds them and checks their links. This job checks what only this
+# repository knows: every chart value and template is documented, in English
+# and in French. See docs/documentation-contract.md.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - docs/**
+      - charts/repo-settings/values.yaml
+      - charts/repo-settings/README.md.gotmpl
+      - charts/repo-settings/templates/**
+      - .github/workflows/docs-check.yml
+  push:
+    branches: [main]
+    paths:
+      - docs/**
+      - charts/repo-settings/values.yaml
+      - charts/repo-settings/README.md.gotmpl
+      - charts/repo-settings/templates/**
+      - .github/workflows/docs-check.yml
+
+concurrency:
+  group: docs-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  docs-check:
+    name: Documentation Parity
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Install helm-docs
+        env:
+          HELM_DOCS_VERSION: "1.14.2"
+        run: |
+          curl -sSL "https://github.com/norwoodj/helm-docs/releases/download/v${HELM_DOCS_VERSION}/helm-docs_${HELM_DOCS_VERSION}_Linux_x86_64.tar.gz" \
+            | tar xz -C /usr/local/bin helm-docs
+
+      # The check reads the generated README as the list of public chart
+      # values, so it runs against a freshly generated one. The Helm Docs job
+      # in CI Helm is what fails a stale committed README.
+      - name: Run helm-docs
+        run: helm-docs --chart-search-root=charts
+
+      - name: Check documentation parity
+        run: node docs/scripts/check-docs.js

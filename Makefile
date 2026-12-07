@@ -1,4 +1,4 @@
-.PHONY: lint lint-ci template unittest ci clean helm-docs helm-docs-check act act-lint act-unittest
+.PHONY: lint lint-ci template unittest ci clean helm-docs helm-docs-check docs-check act act-lint act-unittest
 
 # Lint chart (strict mode)
 lint:
@@ -25,7 +25,7 @@ unittest:
 	helm unittest charts/repo-settings
 
 # Run all local checks
-ci: lint lint-ci template unittest helm-docs-check
+ci: lint lint-ci template unittest helm-docs-check docs-check
 
 # Generate helm documentation
 helm-docs:
@@ -35,6 +35,13 @@ helm-docs:
 helm-docs-check:
 	helm-docs
 	@git diff --quiet -- charts/*/README.md || (echo "ERROR: README.md is out of date. Run 'make helm-docs' and commit the changes." && exit 1)
+
+# Check that docs/content matches the chart: every value and template is
+# documented in English and French. Runs helm-docs first, because the check
+# reads the generated README as the list of public chart values. The pages
+# render only inside the repositories-settings site, which checks their links.
+docs-check: helm-docs
+	node docs/scripts/check-docs.js
 
 # Clean generated artifacts
 clean:
