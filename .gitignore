@@ -6,8 +6,8 @@
 **/charts/*.tgz
 Chart.lock
 
-# Local development files
-scripts/
+# Local development files, at the root only: docs/scripts/ is tracked
+/scripts/
 
 # AIDLC
 .aidlc-rule-details
