@@ -25,14 +25,21 @@ spec:
         - /bin/sh
         - -c
         - |
+          # The HTTP status is the check, not the body: the service registers
+          # only labelled series, so a pod that has not reconciled yet answers
+          # 200 with an empty body. wget exits non-zero on any non-2xx answer.
           URL="http://{{ include "repo-settings.fullname" . }}:{{ .Values.service.port }}/metrics"
           if [ -n "${METRICS_AUTH_TOKEN:-}" ]; then
-            RESPONSE=$(wget -qO- --header "Authorization: Bearer ${METRICS_AUTH_TOKEN}" "${URL}")
-          else
-            RESPONSE=$(wget -qO- "${URL}")
-          fi
-          if [ -z "${RESPONSE}" ]; then
-            echo "Metrics endpoint returned empty body"
+            if ! wget -qO /dev/null --header "Authorization: Bearer ${METRICS_AUTH_TOKEN}" "${URL}"; then
+              echo "/metrics refused the token or failed"
+              exit 1
+            fi
+            if wget -qO /dev/null "${URL}" 2>/dev/null; then
+              echo "/metrics answered a request without the token"
+              exit 1
+            fi
+          elif ! wget -qO /dev/null "${URL}"; then
+            echo "/metrics failed"
             exit 1
           fi
           echo "Metrics check passed"

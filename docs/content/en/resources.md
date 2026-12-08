@@ -49,7 +49,7 @@ A default install renders a Deployment, a Service, a ConfigMap, a Secret, a Serv
 | --- | --- | --- | --- |
 | `tests/test-connection.yaml` | `<release>-test-health` | `/healthz` answers without an HTTP error | Always |
 | `tests/test-readiness.yaml` | `<release>-test-ready` | `/readyz` answers without an HTTP error | Always |
-| `tests/test-metrics.yaml` | `<release>-test-metrics` | `/metrics` answers without an HTTP error and with a body, sending the metrics token when the pods require one | `serviceMonitor.enabled` or `podMonitor.enabled` |
+| `tests/test-metrics.yaml` | `<release>-test-metrics` | `/metrics` answers without an HTTP error. When the pods require a token, it accepts the token and refuses a request without it | `serviceMonitor.enabled` or `podMonitor.enabled` |
 
 <!-- resources:end -->
 

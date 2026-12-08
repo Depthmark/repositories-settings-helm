@@ -64,4 +64,4 @@ serviceMonitor:
 helm test repo-settings --namespace repo-settings
 ```
 
-Avec un moniteur activé, `repo-settings-test-metrics` lit `/metrics` depuis l'intérieur de la grappe et échoue sur une erreur HTTP ou un corps vide, en envoyant le jeton quand les pods en exigent un. Les deux autres tests lisent `/healthz` et `/readyz`.
+Avec un moniteur activé, `repo-settings-test-metrics` lit `/metrics` depuis l'intérieur de la grappe et échoue sur une erreur HTTP. Quand les pods exigent un jeton, il envoie le jeton, et échoue aussi si `/metrics` répond à une requête sans lui. Un pod qui n'a encore rien réconcilié répond avec un corps vide, ce qui réussit. Les deux autres tests lisent `/healthz` et `/readyz`.
