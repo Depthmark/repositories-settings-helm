@@ -10,7 +10,9 @@ fullnameOverride: ""
 commonLabels: {}
 
 # -- Number of replicas. Defaulted to 2 so a node drain or single-pod OOM does
-# not drop the webhook receiver entirely. Override to 1 only for dev.
+# not drop the webhook receiver entirely. Override to 1 only for dev. Each
+# replica groups drift checks in its own memory, so one burst of settings
+# changes can be reported once per replica (README "Drift reports").
 replicaCount: 2
 
 # -- Maximum number of old ReplicaSets retained for `kubectl rollout undo`.
@@ -24,7 +26,8 @@ revisionHistoryLimit: 5
 # processing time so requests can complete before the container is killed.
 # Setting this too low drops connections during rolling updates and node
 # drains; setting it very high slows down voluntary disruptions but does not
-# affect normal pod startup.
+# affect normal pod startup. A drift check still waiting for its 30-second
+# quiet period when SIGTERM arrives is dropped, not finished, whatever this is.
 terminationGracePeriodSeconds: 30
 
 # Image configuration
@@ -166,8 +169,7 @@ app:
   # endpoint shares the port `/webhook` listens on and carries reconcile,
   # policy-violation and drift counts, so set it whenever something other than
   # Prometheus can reach the pods. The ServiceMonitor, the PodMonitor and the
-  # metrics `helm test` send it on their own. Read by repositories-settings
-  # 0.0.2 and later. With `existingSecret`, set
+  # metrics `helm test` send it on their own. With `existingSecret`, set
   # `existingSecretKeys.metricsToken` instead.
   metricsToken: ""
   # -- The bot's @-name (`APP_SLUG`), used to recognise `@<slug> <verb>` PR
@@ -255,8 +257,7 @@ config:
   # uses it when the request's `Accept-Language` picks no supported language.
   # Commands such as `@<app.slug> apply` stay English in both. Empty leaves the
   # variable unset, which the binary reads as `en`. Any other value is refused
-  # at render time, as the binary refuses it at startup. Read by
-  # repositories-settings 0.0.2 and later.
+  # at render time, as the binary refuses it at startup.
   defaultLanguage: ""
   # -- GitHub API base URL (`GITHUB_API_URL`). Override for GitHub Enterprise
   # Server, e.g. `https://ghe.example.com/api/v3`.

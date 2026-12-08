@@ -14,7 +14,7 @@ The app exposes a webhook endpoint that GitHub calls when configured repositorie
 
 - Kubernetes 1.19+
 - Helm 3.0+
-- A [GitHub App](https://docs.github.com/en/apps) registered with the required permissions
+- A [GitHub App](https://docs.github.com/en/apps) registered with the permissions and events in the service's [`deploy/github-app/manifest.json`](https://github.com/Depthmark/repositories-settings/blob/v0.0.2/deploy/github-app/manifest.json), including the 9 settings events that [Drift reports](#drift-reports) need
 - The GitHub App ID, webhook secret, and private key
 - A credential for the privileged `/api` routes: an OIDC audience (recommended) or a static API token. The service refuses to start without one, even when nothing calls the API
 
@@ -80,6 +80,38 @@ webhooks:
 Do not add a workflow that calls `/api/check` on pull requests: the App already
 comments there, and both would post.
 
+## Drift reports
+
+A change to a managed setting made by anyone other than the App itself, in
+the GitHub UI or through another tool, is reported as drift. Nothing is reverted: correcting it stays a merge or
+`@<app.slug> apply`.
+
+**Subscribe the App to the settings events.** The service learns of a change
+only from these webhook events: `branch_protection_rule`,
+`repository_ruleset`, `member`, `team_add`, `team`, `deploy_key`,
+`custom_property_values`, `security_and_analysis` and `repository`. An App
+that does not subscribe to them reports no drift, and logs no error. An App
+registered from
+[`deploy/github-app/manifest.json`](https://github.com/Depthmark/repositories-settings/blob/v0.0.2/deploy/github-app/manifest.json)
+already has them; for one registered by hand, tick the 9 events under
+"Subscribe to events" in the App's settings.
+
+**Read the report.** 30 seconds after the first event, the service dry-runs
+only the resource that event names and logs a `settings drift` warning with
+the repository, the event, the sender and each changed field path; values stay
+out of the log. Two series count it, `repo_settings_drift_detected_total` by
+resource and `repo_settings_drift_events_total` by event and result.
+[Drift alerts](https://depthmark.github.io/repositories-settings/operations/monitoring/#drift-alerts)
+gives example alerts; this chart ships no PrometheusRule.
+
+**Expect up to one report per replica.** Each pod groups a burst of events in
+its own memory, and the Service spreads GitHub's deliveries across pods, so
+with the default `replicaCount: 2` one burst can be checked, and reported,
+once per pod. A check still waiting when its pod receives `SIGTERM`, during a
+rolling update or a node drain, is dropped and logged as
+`drift check dropped at shutdown`; a longer `terminationGracePeriodSeconds`
+does not save it.
+
 ## Bot language
 
 The App writes its pull request comments in English. Set
@@ -94,7 +126,7 @@ Commands stay English in both languages, and resource names, fields and values
 are never translated. An `/api` error answers in the language the request's
 `Accept-Language` picks, and in this one when it picks neither. The chart
 accepts only `en` and `fr`, in lowercase, because the service refuses anything
-else at startup. Requires repositories-settings 0.0.2.
+else at startup.
 
 ## API authentication
 
@@ -236,14 +268,13 @@ The chart writes the token to its Secret as `METRICS_AUTH_TOKEN`, and the
 ServiceMonitor, the PodMonitor and the metrics `helm test` send it on their
 own. With `app.existingSecret`, add the token to that Secret and name its key
 in `app.existingSecretKeys.metricsToken`; until that key is named, the chart
-reads no token from it, so a Secret made before 0.0.2 keeps working.
+reads no token from it, so an existing Secret without that key keeps working.
 
 The Prometheus Operator reads `bearerTokenSecret` from the monitor's own
 namespace. When `serviceMonitor.namespace` or `podMonitor.namespace` is set,
 copy the Secret there and point `serviceMonitor.bearerTokenSecret` or
 `podMonitor.bearerTokenSecret` at the copy. Without a token, `/metrics` stays
-open and the service logs a warning at start. Requires
-repositories-settings 0.0.2.
+open and the service logs a warning at start.
 
 ## Testing
 

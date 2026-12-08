@@ -32,7 +32,7 @@ app:
 
 The chart writes the token into its Secret as `METRICS_AUTH_TOKEN`, and the ServiceMonitor, the PodMonitor and the metrics test send it on their own. With `app.existingSecret`, add the token to that Secret and name its key in `app.existingSecretKeys.metricsToken`. Until that key is named, the chart reads no token from the Secret, so a Secret made before the token existed keeps working.
 
-Without a token, `/metrics` stays open and the service logs a warning when it starts. Requires repositories-settings 0.0.2.
+Without a token, `/metrics` stays open and the service logs a warning when it starts.
 
 ## Scrape with the Prometheus Operator {#scrape-with-the-prometheus-operator}
 

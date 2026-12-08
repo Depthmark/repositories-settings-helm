@@ -34,7 +34,7 @@ config:
   defaultLanguage: fr
 ```
 
-Commands such as `@repo-settings apply` stay English in both languages, and resource names, fields and values are never translated. The chart accepts `en` and `fr` in lowercase only, because the service refuses anything else at startup. Requires repositories-settings 0.0.2. See [Errors and languages]({{< relref "/reference/api#errors-and-languages" >}}).
+Commands such as `@repo-settings apply` stay English in both languages, and resource names, fields and values are never translated. The chart accepts `en` and `fr` in lowercase only, because the service refuses anything else at startup. See [Errors and languages]({{< relref "/reference/api#errors-and-languages" >}}).
 
 ## App slug {#app-slug}
 
