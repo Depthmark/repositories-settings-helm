@@ -31,3 +31,8 @@ jobs:
       packages: write
       id-token: write
       attestations: write
+      # helm-package-push.yml declares this from v1.3.0 on, and a caller that
+      # does not grant it fails at startup with no job run. Granted ahead of
+      # the bump so the first chart release does not repeat repositories-settings
+      # v0.0.1 (#19 there).
+      artifact-metadata: write
