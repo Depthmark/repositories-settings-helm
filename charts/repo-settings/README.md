@@ -17,7 +17,7 @@ The app exposes a webhook endpoint that GitHub calls when configured repositorie
 
 - Kubernetes 1.19+
 - Helm 3.0+
-- A [GitHub App](https://docs.github.com/en/apps) registered with the required permissions
+- A [GitHub App](https://docs.github.com/en/apps) registered with the permissions and events in the service's [`deploy/github-app/manifest.json`](https://github.com/Depthmark/repositories-settings/blob/v0.0.2/deploy/github-app/manifest.json), including the 9 settings events that [Drift reports](#drift-reports) need
 - The GitHub App ID, webhook secret, and private key
 - A credential for the privileged `/api` routes: an OIDC audience (recommended) or a static API token. The service refuses to start without one, even when nothing calls the API
 
@@ -83,6 +83,38 @@ webhooks:
 Do not add a workflow that calls `/api/check` on pull requests: the App already
 comments there, and both would post.
 
+## Drift reports
+
+A change to a managed setting made by anyone other than the App itself, in
+the GitHub UI or through another tool, is reported as drift. Nothing is reverted: correcting it stays a merge or
+`@<app.slug> apply`.
+
+**Subscribe the App to the settings events.** The service learns of a change
+only from these webhook events: `branch_protection_rule`,
+`repository_ruleset`, `member`, `team_add`, `team`, `deploy_key`,
+`custom_property_values`, `security_and_analysis` and `repository`. An App
+that does not subscribe to them reports no drift, and logs no error. An App
+registered from
+[`deploy/github-app/manifest.json`](https://github.com/Depthmark/repositories-settings/blob/v0.0.2/deploy/github-app/manifest.json)
+already has them; for one registered by hand, tick the 9 events under
+"Subscribe to events" in the App's settings.
+
+**Read the report.** 30 seconds after the first event, the service dry-runs
+only the resource that event names and logs a `settings drift` warning with
+the repository, the event, the sender and each changed field path; values stay
+out of the log. Two series count it, `repo_settings_drift_detected_total` by
+resource and `repo_settings_drift_events_total` by event and result.
+[Drift alerts](https://depthmark.github.io/repositories-settings/operations/monitoring/#drift-alerts)
+gives example alerts; this chart ships no PrometheusRule.
+
+**Expect up to one report per replica.** Each pod groups a burst of events in
+its own memory, and the Service spreads GitHub's deliveries across pods, so
+with the default `replicaCount: 2` one burst can be checked, and reported,
+once per pod. A check still waiting when its pod receives `SIGTERM`, during a
+rolling update or a node drain, is dropped and logged as
+`drift check dropped at shutdown`; a longer `terminationGracePeriodSeconds`
+does not save it.
+
 ## Bot language
 
 The App writes its pull request comments in English. Set
@@ -97,7 +129,7 @@ Commands stay English in both languages, and resource names, fields and values
 are never translated. An `/api` error answers in the language the request's
 `Accept-Language` picks, and in this one when it picks neither. The chart
 accepts only `en` and `fr`, in lowercase, because the service refuses anything
-else at startup. Requires repositories-settings 0.0.2.
+else at startup.
 
 ## API authentication
 
@@ -190,7 +222,7 @@ typo and leave that lane enabled.
 | app.existingSecretKeys.webhookSecret | string | `"WEBHOOK_SECRET"` | Key holding the webhook HMAC secret |
 | app.existingSecretKeys.webhookSecretNext | string | `""` | Key holding the second webhook secret during a rotation. Empty by default, which means `existingSecret` carries none: the pod reads it only once this names its key, such as `WEBHOOK_SECRET_NEXT`. Clear it again when the rotation ends. Ignored for the chart-rendered Secret, which writes it as `WEBHOOK_SECRET_NEXT`. |
 | app.existingSecretOptionalKeys | list | `["apiToken"]` | Keys the chart must NOT wire into the Deployment because the referenced Secret does not contain them. A `secretKeyRef` to a missing key blocks pod start with `CreateContainerConfigError`, so an existing Secret that carries no `API_TOKEN` must say so here. Accepted entries: appId, webhookSecret, privateKey, apiToken, metricsToken, webhookSecretNext (the last two are already off until `existingSecretKeys` names their key). With an inline (chart-rendered) Secret this is inferred from which values are set and does not need to be listed. |
-| app.metricsToken | string | `""` | Bearer token `GET /metrics` requires (`METRICS_AUTH_TOKEN`). Empty leaves `/metrics` open, and the service logs a warning at start. The endpoint shares the port `/webhook` listens on and carries reconcile, policy-violation and drift counts, so set it whenever something other than Prometheus can reach the pods. The ServiceMonitor, the PodMonitor and the metrics `helm test` send it on their own. Read by repositories-settings 0.0.2 and later. With `existingSecret`, set `existingSecretKeys.metricsToken` instead. |
+| app.metricsToken | string | `""` | Bearer token `GET /metrics` requires (`METRICS_AUTH_TOKEN`). Empty leaves `/metrics` open, and the service logs a warning at start. The endpoint shares the port `/webhook` listens on and carries reconcile, policy-violation and drift counts, so set it whenever something other than Prometheus can reach the pods. The ServiceMonitor, the PodMonitor and the metrics `helm test` send it on their own. With `existingSecret`, set `existingSecretKeys.metricsToken` instead. |
 | app.privateKey | string | `""` | The App's private key PEM (`PRIVATE_KEY`). Required unless `config.allowUnauthenticated`. Prefer `existingSecret` in production so the PEM never passes through `values.yaml`, CI logs, or `helm get values`. |
 | app.privateKeyFile | object | `{"enabled":false,"mountPath":"/etc/repo-settings/secrets"}` | Mount the private key as a file and set `PRIVATE_KEY_PATH` instead of passing the PEM through `PRIVATE_KEY`. A file mount keeps the key out of the pod's environment, where it is otherwise visible to anything that can read `/proc/1/environ` or a crash dump. The PEM still comes from the same Secret; only the delivery mechanism changes. |
 | app.privateKeyFile.enabled | bool | `false` | Project the PEM into the container as a file. |
@@ -205,7 +237,7 @@ typo and leave that lane enabled.
 | autoscaling.targetCPUUtilizationPercentage | int | `80` | Target CPU utilization percentage |
 | commonLabels | object | `{}` | Labels to add to all deployed objects |
 | config.allowUnauthenticated | bool | `false` | Accept missing credentials (`ALLOW_UNAUTHENTICATED=1`). Privileged API calls are accepted and the GitHub client runs anonymously; `/webhook` still verifies every delivery, so `app.webhookSecret` stays required. This turns off the chart's other render-time credential checks as well. Local development and CI smoke tests only, never in a deployed environment. |
-| config.defaultLanguage | string | `""` | Language of the bot (`DEFAULT_LANGUAGE`): `en` or `fr`, lowercase. Every PR comment and `/api/check` summary is written in it, and an `/api` error uses it when the request's `Accept-Language` picks no supported language. Commands such as `@<app.slug> apply` stay English in both. Empty leaves the variable unset, which the binary reads as `en`. Any other value is refused at render time, as the binary refuses it at startup. Read by repositories-settings 0.0.2 and later. |
+| config.defaultLanguage | string | `""` | Language of the bot (`DEFAULT_LANGUAGE`): `en` or `fr`, lowercase. Every PR comment and `/api/check` summary is written in it, and an `/api` error uses it when the request's `Accept-Language` picks no supported language. Commands such as `@<app.slug> apply` stay English in both. Empty leaves the variable unset, which the binary reads as `en`. Any other value is refused at render time, as the binary refuses it at startup. |
 | config.extra | object | `{}` | Extra entries appended to the ConfigMap as environment variables. Use for configuration this chart does not model yet. Values are stringified. |
 | config.githubApiUrl | string | `"https://api.github.com"` | GitHub API base URL (`GITHUB_API_URL`). Override for GitHub Enterprise Server, e.g. `https://ghe.example.com/api/v3`. |
 | config.logLevel | string | `"info"` | Log level (`LOG_LEVEL`): debug, info, warn, or error. |
@@ -283,7 +315,7 @@ typo and leave that lane enabled.
 | probes.startup.initialDelaySeconds | int | `5` | Initial delay before startup probe starts |
 | probes.startup.periodSeconds | int | `5` | Period between startup probes |
 | probes.startup.timeoutSeconds | int | `3` | Timeout for startup probe |
-| replicaCount | int | `2` | Number of replicas. Defaulted to 2 so a node drain or single-pod OOM does not drop the webhook receiver entirely. Override to 1 only for dev. |
+| replicaCount | int | `2` | Number of replicas. Defaulted to 2 so a node drain or single-pod OOM does not drop the webhook receiver entirely. Override to 1 only for dev. Each replica groups drift checks in its own memory, so one burst of settings changes can be reported once per replica (README "Drift reports"). |
 | resources | object | `{"limits":{"cpu":"200m","memory":"256Mi"},"requests":{"cpu":"50m","memory":"128Mi"}}` | Resource requests and limits |
 | revisionHistoryLimit | int | `5` | Maximum number of old ReplicaSets retained for `kubectl rollout undo`. Higher = deeper rollback window but more etcd objects; lower = leaner cluster state but fewer rollback targets. Set to 0 to disable rollback entirely. The Kubernetes default is 10; 5 is a balance for this chart. |
 | securityContext.allowPrivilegeEscalation | bool | `false` | Disallow privilege escalation |
@@ -309,7 +341,7 @@ typo and leave that lane enabled.
 | serviceMonitor.path | string | `"/metrics"` | Path to scrape metrics from |
 | serviceMonitor.relabelings | list | `[]` | Relabeling configs |
 | serviceMonitor.scrapeTimeout | string | `"10s"` | Scrape timeout |
-| terminationGracePeriodSeconds | int | `30` | Pod terminationGracePeriodSeconds. Time the kubelet waits between SIGTERM and SIGKILL during pod shutdown. Must comfortably exceed in-flight webhook processing time so requests can complete before the container is killed. Setting this too low drops connections during rolling updates and node drains; setting it very high slows down voluntary disruptions but does not affect normal pod startup. |
+| terminationGracePeriodSeconds | int | `30` | Pod terminationGracePeriodSeconds. Time the kubelet waits between SIGTERM and SIGKILL during pod shutdown. Must comfortably exceed in-flight webhook processing time so requests can complete before the container is killed. Setting this too low drops connections during rolling updates and node drains; setting it very high slows down voluntary disruptions but does not affect normal pod startup. A drift check still waiting for its 30-second quiet period when SIGTERM arrives is dropped, not finished, whatever this is. |
 | tolerations | list | `[]` | Tolerations |
 | topologySpreadConstraints | list | `[]` | Topology spread constraints |
 
@@ -377,14 +409,13 @@ The chart writes the token to its Secret as `METRICS_AUTH_TOKEN`, and the
 ServiceMonitor, the PodMonitor and the metrics `helm test` send it on their
 own. With `app.existingSecret`, add the token to that Secret and name its key
 in `app.existingSecretKeys.metricsToken`; until that key is named, the chart
-reads no token from it, so a Secret made before 0.0.2 keeps working.
+reads no token from it, so an existing Secret without that key keeps working.
 
 The Prometheus Operator reads `bearerTokenSecret` from the monitor's own
 namespace. When `serviceMonitor.namespace` or `podMonitor.namespace` is set,
 copy the Secret there and point `serviceMonitor.bearerTokenSecret` or
 `podMonitor.bearerTokenSecret` at the copy. Without a token, `/metrics` stays
-open and the service logs a warning at start. Requires
-repositories-settings 0.0.2.
+open and the service logs a warning at start.
 
 ## Testing
 

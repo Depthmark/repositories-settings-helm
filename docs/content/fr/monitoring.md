@@ -32,7 +32,7 @@ app:
 
 Le chart écrit le jeton dans son Secret sous `METRICS_AUTH_TOKEN`, et le ServiceMonitor, le PodMonitor et le test des métriques l'envoient d'eux-mêmes. Avec `app.existingSecret`, ajoutez le jeton à ce Secret et nommez sa clé dans `app.existingSecretKeys.metricsToken`. Tant que cette clé n'est pas nommée, le chart ne lit aucun jeton dans le Secret : un Secret créé avant ce jeton continue donc de fonctionner.
 
-Sans jeton, `/metrics` reste ouvert et le service journalise un avertissement au démarrage. Exige repositories-settings 0.0.2.
+Sans jeton, `/metrics` reste ouvert et le service journalise un avertissement au démarrage.
 
 ## Collecter avec le Prometheus Operator {#scrape-with-the-prometheus-operator}
 
