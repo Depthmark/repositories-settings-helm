@@ -64,4 +64,4 @@ serviceMonitor:
 helm test repo-settings --namespace repo-settings
 ```
 
-With a monitor enabled, `repo-settings-test-metrics` reads `/metrics` from inside the cluster and fails on an HTTP error or an empty body, sending the token when the pods require one. The two other tests read `/healthz` and `/readyz`.
+With a monitor enabled, `repo-settings-test-metrics` reads `/metrics` from inside the cluster and fails on an HTTP error. When the pods require a token, it sends the token, and also fails if `/metrics` answers a request without it. A pod that has not reconciled anything yet answers with an empty body, which passes. The two other tests read `/healthz` and `/readyz`.

@@ -52,3 +52,25 @@ tests:
       - matchRegex:
           path: spec.containers[0].command[2]
           pattern: 'Authorization: Bearer \$\{METRICS_AUTH_TOKEN\}'
+
+  - it: should judge /metrics by its HTTP status, since a fresh pod answers an empty body
+    template: tests/test-metrics.yaml
+    set:
+      serviceMonitor.enabled: true
+    asserts:
+      - notMatchRegex:
+          path: spec.containers[0].command[2]
+          pattern: '-z "\$\{RESPONSE\}"'
+      - matchRegex:
+          path: spec.containers[0].command[2]
+          pattern: 'elif ! wget -qO /dev/null'
+
+  - it: should fail the metrics test when /metrics answers without the token
+    template: tests/test-metrics.yaml
+    set:
+      serviceMonitor.enabled: true
+      app.metricsToken: metrics-token
+    asserts:
+      - matchRegex:
+          path: spec.containers[0].command[2]
+          pattern: 'answered a request without the token'

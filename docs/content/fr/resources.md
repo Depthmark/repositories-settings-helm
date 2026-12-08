@@ -49,7 +49,7 @@ Une installation par défaut produit un Deployment, un Service, un ConfigMap, un
 | --- | --- | --- | --- |
 | `tests/test-connection.yaml` | `<release>-test-health` | `/healthz` répond sans erreur HTTP | Toujours |
 | `tests/test-readiness.yaml` | `<release>-test-ready` | `/readyz` répond sans erreur HTTP | Toujours |
-| `tests/test-metrics.yaml` | `<release>-test-metrics` | `/metrics` répond sans erreur HTTP et avec un corps, en envoyant le jeton des métriques quand les pods en exigent un | `serviceMonitor.enabled` ou `podMonitor.enabled` |
+| `tests/test-metrics.yaml` | `<release>-test-metrics` | `/metrics` répond sans erreur HTTP. Quand les pods exigent un jeton, il accepte le jeton et refuse une requête sans lui | `serviceMonitor.enabled` ou `podMonitor.enabled` |
 
 <!-- resources:end -->
 
