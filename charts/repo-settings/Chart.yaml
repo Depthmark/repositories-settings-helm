@@ -1,8 +1,9 @@
 apiVersion: v2
 name: repo-settings
-description: Declarative GitHub repository configuration-as-code — reconciles repository settings from YAML in each repository
+description: Declarative GitHub repository configuration-as-code — reconciles
+  repository settings from YAML in each repository
 type: application
-version: 0.1.0
+version: 0.0.2
 appVersion: "0.0.2"
 keywords:
   - github
