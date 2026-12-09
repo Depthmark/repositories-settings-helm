@@ -1,6 +1,10 @@
 {{ template "chart.header" . }}
 
-{{ template "chart.badgesSection" . }}
+{{/* No chart version badge: Release Please bumps Chart.yaml version without
+running helm-docs, so a version badge leaves README.md stale after every
+release and fails the Helm Docs check on main. appVersion changes in ordinary
+commits, which regenerate this file. */ -}}
+{{ template "chart.typeBadge" . }}{{ template "chart.appVersionBadge" . }}
 
 A Kubernetes Helm chart for deploying [repo-settings](https://github.com/Depthmark/repositories-settings) — a GitHub App for declarative repository configuration-as-code.
 
