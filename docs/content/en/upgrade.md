@@ -18,6 +18,13 @@ helm upgrade repo-settings oci://ghcr.io/depthmark/charts/repo-settings \
 
 Pass the same values file you installed with. `--reuse-values` carries over the previous release's values, but it also keeps the defaults of the previous chart version, so a new default never reaches you.
 
+## Upgrade to 0.1.0 {#upgrade-to-0-1-0}
+
+Chart 0.1.0 runs repositories-settings 0.1.0. Two of its changes reach GitHub, not the cluster:
+
+- **The App needs `checks: write` and the `check_run` and `check_suite` events** for the `repo-settings` check that the service now reports on each pull request. An App registered before 0.1.0 has neither: the pods start, pull requests keep the sticky comment but get no check, and the service logs `check run refused`. Add them before you upgrade, as [Upgrade an existing App]({{< relref "/reference/github-app#upgrade" >}}) shows.
+- **Settings files are checked against stricter rules.** A file that 0.0.2 accepted, such as one that lists the same team twice, now fails its pull request's check, and a push that carries it applies nothing. Point each file at its JSON Schema, as [Validate in your editor]({{< relref "/get-started/validate-in-your-editor" >}}) shows, to find most of these before you upgrade.
+
 ## What restarts the pods {#what-restarts-the-pods}
 
 | Change | Pods roll |

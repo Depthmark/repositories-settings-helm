@@ -18,6 +18,13 @@ helm upgrade repo-settings oci://ghcr.io/depthmark/charts/repo-settings \
 
 Passez le même fichier de valeurs qu'à l'installation. `--reuse-values` reprend les valeurs de la version précédente, mais il garde aussi les valeurs par défaut de l'ancienne version du chart : une nouvelle valeur par défaut ne vous atteint alors jamais.
 
+## Mettre à niveau vers 0.1.0 {#upgrade-to-0-1-0}
+
+Le chart 0.1.0 exécute repositories-settings 0.1.0. Deux de ses changements touchent GitHub, et non le cluster :
+
+- **L'App a besoin de `checks: write` et des événements `check_run` et `check_suite`** pour la vérification `repo-settings` que le service publie désormais sur chaque demande de tirage. Une App enregistrée avant 0.1.0 n'a ni l'une ni les autres : les pods démarrent, les demandes de tirage gardent le commentaire épinglé mais n'ont aucune vérification, et le service journalise `check run refused`. Ajoutez-les avant la mise à niveau, comme le montre [Mettre à jour une App existante]({{< relref "/reference/github-app#upgrade" >}}).
+- **Les fichiers de paramètres sont vérifiés selon des règles plus strictes.** Un fichier que 0.0.2 acceptait, par exemple un fichier qui liste deux fois la même équipe, fait maintenant échouer la vérification de sa demande de tirage, et une poussée qui le contient n'applique rien. Reliez chaque fichier à son schéma JSON, comme le montre [Valider dans votre éditeur]({{< relref "/get-started/validate-in-your-editor" >}}), pour en trouver la plupart avant la mise à niveau.
+
 ## Ce qui redémarre les pods {#what-restarts-the-pods}
 
 | Changement | Les pods sont redéployés |
