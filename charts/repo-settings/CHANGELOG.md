@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.0](https://github.com/Depthmark/repositories-settings-helm/compare/repo-settings-v0.0.2...repo-settings-v0.1.0) (2026-12-14)
+
+
+### ⚠ BREAKING CHANGES
+
+* repositories-settings 0.1.0 needs the GitHub App to have the checks: write permission and the check_run and check_suite events, and it refuses some settings files that 0.0.2 accepted. Read "Upgrade to 0.1.0" before upgrading.
+
+### Features
+
+* deploy repositories-settings 0.1.0 ([f2ce89e](https://github.com/Depthmark/repositories-settings-helm/commit/f2ce89e627781188ba593acbd6b23ce4363c4355))
+
 ## [0.0.2](https://github.com/Depthmark/repositories-settings-helm/compare/repo-settings-v0.1.0...repo-settings-v0.0.2) (2026-12-09)
 
 
