@@ -87,7 +87,7 @@ Le pod reçoit alors `PRIVATE_KEY_PATH=/etc/repo-settings/secrets/PRIVATE_KEY` e
 L'étiquette de l'image vaut par défaut le `appVersion` du chart. Une étiquette peut être poussée de nouveau ; une empreinte ne le peut pas. Fixez l'empreinte en production, et le kubelet, cosign et les politiques d'admission voient tous les mêmes octets :
 
 ```bash
-crane digest ghcr.io/depthmark/repositories-settings:0.0.2
+crane digest ghcr.io/depthmark/repositories-settings:0.1.0
 ```
 
 ```yaml

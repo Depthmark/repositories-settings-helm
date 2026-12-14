@@ -87,7 +87,7 @@ The pod then gets `PRIVATE_KEY_PATH=/etc/repo-settings/secrets/PRIVATE_KEY` and 
 The image tag defaults to the chart's `appVersion`. A tag can be pushed again; a digest cannot. Pin the digest in production, and the kubelet, cosign and admission policies all see the same bytes:
 
 ```bash
-crane digest ghcr.io/depthmark/repositories-settings:0.0.2
+crane digest ghcr.io/depthmark/repositories-settings:0.1.0
 ```
 
 ```yaml

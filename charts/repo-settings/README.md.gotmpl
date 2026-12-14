@@ -14,7 +14,7 @@ The app exposes a webhook endpoint that GitHub calls when configured repositorie
 
 - Kubernetes 1.19+
 - Helm 3.0+
-- A [GitHub App](https://docs.github.com/en/apps) registered with the permissions and events in the service's [`deploy/github-app/manifest.json`](https://github.com/Depthmark/repositories-settings/blob/v0.0.2/deploy/github-app/manifest.json), including the 9 settings events that [Drift reports](#drift-reports) need
+- A [GitHub App](https://docs.github.com/en/apps) registered with the permissions and events in the service's [`deploy/github-app/manifest.json`](https://github.com/Depthmark/repositories-settings/blob/v0.1.0/deploy/github-app/manifest.json), including the 9 settings events that [Drift reports](#drift-reports) need, and the `checks: write` permission and `check_run` and `check_suite` events that the `repo-settings` check needs
 - The GitHub App ID, webhook secret, and private key
 - A credential for the privileged `/api` routes: an OIDC audience (recommended) or a static API token. The service refuses to start without one, even when nothing calls the API
 
@@ -72,7 +72,10 @@ webhooks:
    the App on the repository or on every repository of the organization.
 2. Open a pull request that adds or edits `.github/settings/*.yml`. The App
    dry-runs the pull request head and posts the planned changes, or the
-   validation errors, as a sticky comment.
+   validation errors, as a sticky comment. On each pull request into the
+   default branch it also reports the `repo-settings` check, which a ruleset
+   can require: see
+   [Require the check](https://depthmark.github.io/repositories-settings/get-started/manage-a-repository/#require-the-check).
 3. Merge it. The push to the default branch applies the configuration. Comment
    `@<app.slug> recheck` to refresh the diff, or `@<app.slug> apply` to
    re-apply without a new commit.
@@ -92,7 +95,7 @@ only from these webhook events: `branch_protection_rule`,
 `custom_property_values`, `security_and_analysis` and `repository`. An App
 that does not subscribe to them reports no drift, and logs no error. An App
 registered from
-[`deploy/github-app/manifest.json`](https://github.com/Depthmark/repositories-settings/blob/v0.0.2/deploy/github-app/manifest.json)
+[`deploy/github-app/manifest.json`](https://github.com/Depthmark/repositories-settings/blob/v0.1.0/deploy/github-app/manifest.json)
 already has them; for one registered by hand, tick the 9 events under
 "Subscribe to events" in the App's settings.
 
@@ -293,6 +296,27 @@ The tests validate `/healthz`, `/readyz`, and (when monitoring is enabled)
 helm upgrade repo-settings oci://ghcr.io/depthmark/charts/repo-settings \
   --set app.existingSecret="my-repo-settings-creds"
 ```
+
+### To 0.1.0
+
+Chart 0.1.0 runs repositories-settings 0.1.0. Two changes reach GitHub, not
+the cluster:
+
+- **The App needs a new permission.** The service reports the
+  `repo-settings` check, which needs `checks: write` and the `check_run` and
+  `check_suite` events. An App registered before 0.1.0 has neither: the pods
+  start, pull requests keep the sticky comment but get no check, and the
+  service logs `check run refused`. Add them before you upgrade, as
+  [Upgrade an existing App](https://depthmark.github.io/repositories-settings/reference/github-app/#upgrade)
+  shows.
+- **Settings files are checked against stricter rules.** A file that 0.0.2
+  accepted, such as one that lists the same team twice, now fails its pull
+  request's check, and a push that carries it applies nothing. Point each
+  file at its JSON Schema, as
+  [Validate in your editor](https://depthmark.github.io/repositories-settings/get-started/validate-in-your-editor/)
+  shows, to find most of these before you upgrade. The service's
+  [changelog](https://github.com/Depthmark/repositories-settings/blob/main/CHANGELOG.md#010-2026-12-13)
+  lists the change.
 
 ## Uninstall
 
